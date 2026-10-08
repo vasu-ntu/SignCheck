@@ -1,0 +1,81 @@
+# SignCheck
+
+SignCheck is a browser-based ASL practice application. It is intentionally scoped to isolated signs and a small initial vocabulary while the landmark comparison and feedback pipeline is developed.
+
+## Current development flow
+
+```text
+React client -> camera permission -> landmark capture boundary
+             -> application API -> attempt persistence
+```
+
+The current API stores development attempts in `data/attempts.json`. Authentication, database-backed storage, and real landmark scoring are not implemented yet.
+
+## Run locally
+
+```bash
+npm install
+npm run dev:full
+```
+
+Open `http://localhost:5173`.
+
+`npm run dev:full` starts the Vite client on port `5173` and the API on port `3001`. If port `3001` is already in use, keep the existing API running and start only `npm run dev`.
+
+Run the production build check with:
+
+```bash
+npm run build
+```
+
+Inspect the mounted Kaggle dataset without copying it into the project:
+
+```bash
+python scripts/inspect_kaggle_dataset.py /path/to/asl-signs --sign hello --sign thankyou --sign please --limit 3
+```
+
+Create a virtual environment and install dataset tooling with `pip install -r requirements-datasets.txt`.
+
+Create a small normalized sample for a baseline:
+
+```bash
+python scripts/preprocess_kaggle_landmarks.py \
+  /path/to/asl-signs \
+  data/processed/starter.jsonl \
+  --sign hello --sign thankyou --sign please --sign yes --sign no \
+  --limit-per-participant 3
+```
+
+The output is JSONL and is ignored by Git. It contains hands and upper-body pose only; face landmarks are excluded from this first baseline to keep the feature size manageable.
+
+## Dataset policy
+
+Raw datasets and generated landmark files must not be committed to Git. Place temporary downloads under `data/raw/` and generated files under `data/processed/` or `data/landmarks/`. These paths are ignored by `.gitignore`.
+
+The first supported dataset target is the Kaggle isolated ASL landmark corpus. MS-ASL videos and project-recorded examples may be added later, but their source, licence, sign-language variant, and preprocessing version must be recorded before use.
+
+## Landmark contract
+
+Every preprocessing pipeline must produce the same logical frame structure:
+
+```json
+{
+  "frame": 12,
+  "timestampMs": 400,
+  "leftHand": [{ "x": 0.2, "y": 0.4, "z": 0.1, "visibility": 0.94 }],
+  "rightHand": [{ "x": 0.5, "y": 0.4, "z": 0.1, "visibility": 0.91 }],
+  "pose": [{ "x": 0.4, "y": 0.3, "z": 0.0, "visibility": 0.97 }]
+}
+```
+
+Coordinates must be normalised consistently using the shoulder midpoint as the origin and shoulder width or torso size as the scale. Missing landmarks must retain a visibility mask; they must not be silently replaced with valid-looking zeros.
+
+Each processed sample must retain its sign label, signer identifier when available, source dataset, licence, extraction model/version, frame rate, and preprocessing version. Evaluation splits must be signer-independent.
+
+## Planned next ML slice
+
+1. Inspect the downloaded Kaggle schema and class labels.
+2. Select 10-20 signs with adequate examples.
+3. Convert a small sample into the landmark contract above.
+4. Train a signer-independent recognition baseline.
+5. Add a separate comparison score for learner feedback.

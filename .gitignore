@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.*
+data/raw/
+data/processed/
+data/landmarks/
+*.parquet
+*.zip
+*.mp4
+*.mov
+*.webm
+__pycache__/
+*.py[cod]
+.venv/

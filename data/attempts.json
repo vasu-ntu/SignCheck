@@ -1,0 +1,542 @@
+[
+  {
+    "id": "e5a593aa-036e-46ed-aeb2-cc1de9aa62be",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 39,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 0,
+    "source": "kaggle-landmark-sample",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:08:22.284Z"
+  },
+  {
+    "id": "3c5d5260-ba7b-411e-9818-9758fc3fb983",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 39,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 0,
+    "source": "kaggle-landmark-sample",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:08:59.238Z"
+  },
+  {
+    "id": "6a654e49-81dc-48a3-bb92-a835c92dd15d",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 39,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 0,
+    "source": "kaggle-landmark-sample",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:09:11.397Z"
+  },
+  {
+    "id": "e71f33cd-c68b-4046-823a-2052c3a7e037",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 39,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 0,
+    "source": "kaggle-landmark-sample",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:09:18.896Z"
+  },
+  {
+    "id": "d0f96425-f33d-407f-ab8a-1e28e4a26a81",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 39,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "kaggle-landmark-sample",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:12:54.571Z"
+  },
+  {
+    "id": "3d440406-5b9a-4106-b35b-97915589b62b",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 0,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": "Some hand landmarks were missing; keep the signing hand visible."
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:15:25.012Z"
+  },
+  {
+    "id": "c7d30035-3874-4468-b80b-fe501eb758b5",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 20,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:17:11.707Z"
+  },
+  {
+    "id": "e4e62d34-0209-43b8-a9a5-3b8609e5e51e",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 6,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:17:21.491Z"
+  },
+  {
+    "id": "287532df-a63b-4d81-9181-32ae755400b5",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 8,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:17:29.656Z"
+  },
+  {
+    "id": "1b3c5c5d-ecce-4e55-a1bf-fb0156e1ea4b",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 4,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:17:39.848Z"
+  },
+  {
+    "id": "ea9753f5-ecf1-49b6-be24-e3b9711ccdd2",
+    "userId": "demo-user",
+    "signId": "hello",
+    "score": 12,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:17:59.422Z"
+  },
+  {
+    "id": "c0ea6ea2-d7c1-40e2-9e15-42ca0d51bc1c",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 8,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:20:47.252Z"
+  },
+  {
+    "id": "8687fc39-2ed0-4aea-9cc3-c0b2aada41d2",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 11,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:21:03.829Z"
+  },
+  {
+    "id": "d195ffd1-cf7d-4fb2-a5c1-1e0e512f48aa",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 6,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:21:09.440Z"
+  },
+  {
+    "id": "b20afa11-c266-4d04-9caa-7fdf38c59004",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 4,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:21:13.427Z"
+  },
+  {
+    "id": "ea8726c8-a9dd-453c-9dfa-2d8fa8cc7f7a",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 1,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:22:31.429Z"
+  },
+  {
+    "id": "0aa64f1f-3690-4dc6-ae30-ed377e7e7fd6",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 14,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:24:27.736Z"
+  },
+  {
+    "id": "f4424095-6e71-40ff-a5c8-b0212714997a",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 4,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:25:00.808Z"
+  },
+  {
+    "id": "b557e7ed-d995-466f-87a7-f80f3d292df8",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 5,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 40,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:28:57.013Z"
+  },
+  {
+    "id": "8ae24100-978d-419e-b2c6-97d8290b090f",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 13,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:29:12.845Z"
+  },
+  {
+    "id": "f38cc5cb-4857-4c7b-8800-232e647d0114",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 25,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:30:37.796Z"
+  },
+  {
+    "id": "5eead03c-6c4a-4a18-a1b6-e9b75c907071",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 14,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Slow down and keep your shoulders and upper body aligned with the reference.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:31:19.601Z"
+  },
+  {
+    "id": "c226d71a-6b68-4c91-84ec-a06bbc31b2ff",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 22,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 35,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:32:25.294Z"
+  },
+  {
+    "id": "b0e1643e-3cf1-4d2c-95d3-c08c4f9ae38c",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 19,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:37:07.087Z"
+  },
+  {
+    "id": "4f5736a7-3f0d-4fae-8efc-df4d8fb31d1c",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 19,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:40:28.126Z"
+  },
+  {
+    "id": "d3b22669-a922-4b82-8a38-82c839e9044a",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 17,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:40:42.586Z"
+  },
+  {
+    "id": "6e7d5207-e6ad-416d-89b4-3d400ef092f1",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 27,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:50:33.986Z"
+  },
+  {
+    "id": "50e11a57-cff3-4561-a262-eb4dc432f1ad",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 18,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:51:33.780Z"
+  },
+  {
+    "id": "81855614-5532-4851-bf91-9e574c9ae899",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 9,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": "Some hand landmarks were missing; keep the signing hand visible."
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:51:46.922Z"
+  },
+  {
+    "id": "ebe432c2-d447-4d82-8b3e-e266885332fe",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 17,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 45,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:51:56.578Z"
+  },
+  {
+    "id": "efcb421c-f1d0-40a6-b70c-ffc0d3dc78ec",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 21,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:54:49.892Z"
+  },
+  {
+    "id": "5e1bbc76-65b2-47d2-9601-db048b9e4bce",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 16,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:57:58.761Z"
+  },
+  {
+    "id": "b3eb6b7b-2340-4ea3-bb3e-57df889c8264",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 9,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:58:29.754Z"
+  },
+  {
+    "id": "722224a8-4132-4e5a-8408-b89b284625a0",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 7,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:58:39.397Z"
+  },
+  {
+    "id": "db52559d-6f0e-42de-a167-c082b9ec7cc1",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 7,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:58:49.008Z"
+  },
+  {
+    "id": "d77c8c4c-a183-41b7-986e-b027bee5e80f",
+    "userId": "demo-user",
+    "signId": "thank-you",
+    "score": 11,
+    "feedback": {
+      "handShape": "Try to match the reference hand shape and orientation more closely.",
+      "movement": "Try to match the reference movement direction and timing more closely.",
+      "quality": null
+    },
+    "landmarkCount": 48,
+    "source": "live-mediapipe-landmarks",
+    "modelVersion": "demo-scoring-v1",
+    "createdAt": "2026-10-08T16:58:58.391Z"
+  }
+]
