@@ -9,7 +9,7 @@ React client -> camera permission -> landmark capture boundary
              -> application API -> attempt persistence
 ```
 
-The current API stores development attempts in `data/attempts.json`. Authentication, database-backed storage, and real landmark scoring are not implemented yet.
+The current API stores development attempts in `data/attempts.json`. Authentication and database-backed storage are not implemented yet. The included `data/processed/starter.jsonl` is a small processed demo sample; the full Kaggle dataset is intentionally excluded.
 
 ## Run locally
 
@@ -51,6 +51,8 @@ The output is JSONL and is ignored by Git. It contains hands and upper-body pose
 ## Dataset policy
 
 Raw datasets and generated landmark files must not be committed to Git. Place temporary downloads under `data/raw/` and generated files under `data/processed/` or `data/landmarks/`. These paths are ignored by `.gitignore`.
+
+The small `data/processed/starter.jsonl` demo fixture is the exception so a fresh clone can run the proof of concept. See [DATASET_ATTRIBUTION.md](DATASET_ATTRIBUTION.md).
 
 The first supported dataset target is the Kaggle isolated ASL landmark corpus. MS-ASL videos and project-recorded examples may be added later, but their source, licence, sign-language variant, and preprocessing version must be recorded before use.
 

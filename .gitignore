@@ -4,6 +4,8 @@ dist/
 .env.*
 data/raw/
 data/processed/
+!data/processed/
+!data/processed/starter.jsonl
 data/landmarks/
 *.parquet
 *.zip
