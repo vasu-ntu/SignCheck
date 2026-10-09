@@ -1,7 +1,7 @@
 [
-  { "id": "thank-you", "name": "Thank you", "level": "Beginner", "category": "Everyday", "progress": 82, "color": "coral" },
-  { "id": "hello", "name": "Hello", "level": "Beginner", "category": "Everyday", "progress": 64, "color": "yellow" },
-  { "id": "please", "name": "Please", "level": "Beginner", "category": "Everyday", "progress": 38, "color": "blue" },
-  { "id": "yes", "name": "Yes", "level": "Beginner", "category": "Everyday", "progress": 21, "color": "pink" },
-  { "id": "no", "name": "No", "level": "Beginner", "category": "Everyday", "progress": 12, "color": "yellow" }
+  { "id": "thank-you", "name": "Thank you", "level": "Beginner", "category": "Everyday", "color": "coral" },
+  { "id": "hello", "name": "Hello", "level": "Beginner", "category": "Everyday", "color": "yellow" },
+  { "id": "please", "name": "Please", "level": "Beginner", "category": "Everyday", "color": "blue" },
+  { "id": "yes", "name": "Yes", "level": "Beginner", "category": "Everyday", "color": "pink" },
+  { "id": "no", "name": "No", "level": "Beginner", "category": "Everyday", "color": "yellow" }
 ]

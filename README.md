@@ -9,7 +9,7 @@ React client -> camera permission -> landmark capture boundary
              -> application API -> attempt persistence
 ```
 
-The current API stores development attempts in `data/attempts.json`. Authentication and database-backed storage are not implemented yet. The included `data/processed/starter.jsonl` is a small processed demo sample; the full Kaggle dataset is intentionally excluded.
+Users sign up and sign in with a username and password, and each user only sees their own attempts. Accounts, sessions and attempts are stored in `data/users.json`, `data/sessions.json` and `data/attempts.json`. These files are created when first needed and are ignored by Git. Database-backed storage is not implemented yet. The included `data/processed/starter.jsonl` is a small processed demo sample; the full Kaggle dataset is intentionally excluded.
 
 ## Run locally
 

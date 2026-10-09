@@ -7,6 +7,11 @@ data/processed/
 !data/processed/
 !data/processed/starter.jsonl
 data/landmarks/
+# Accounts, sessions and attempts are private to each user and must never be committed
+data/users.json
+data/sessions.json
+data/attempts.json
+data/*.tmp
 *.parquet
 *.zip
 *.mp4

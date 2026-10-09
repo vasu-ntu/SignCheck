@@ -16,6 +16,7 @@
     "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
+    "react-router": "^8.4.0",
     "vite": "latest"
   },
   "devDependencies": {
