@@ -196,3 +196,16 @@ button.profile { width: 100%; border: 0; border-top: 1px solid var(--line); back
 .toggle-row strong, .toggle-row small { display: block; }
 .toggle-row strong { font-size: 12px; }
 .toggle-row small { color: #8a948e; font-size: 11px; margin-top: 4px; line-height: 1.5; }
+/* Phone menu: hidden on wide screens, where the wrapper doesn't affect the sidebar layout at all */
+.mobile-menu-button { display: none; }
+.sidebar-menu { display: contents; }
+@media (max-width: 720px) {
+  .sidebar { position: relative; z-index: 10; }
+  .mobile-menu-button { display: grid; place-items: center; margin-left: auto; width: 39px; height: 39px; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: #577066; }
+  .sidebar-menu { display: none; }
+  .sidebar.menu-open .sidebar-menu { display: block; position: absolute; top: 100%; left: 0; right: 0; background: #fbfaf7; border-bottom: 1px solid var(--line); box-shadow: 0 14px 35px #34423b14; padding: 12px 18px 18px; }
+  .sidebar.menu-open .nav-list { display: grid; margin-top: 0; }
+  .sidebar.menu-open .sidebar-bottom { margin: 14px 0 0; }
+  .sidebar.menu-open .streak-card, .sidebar.menu-open .profile, .sidebar.menu-open .nav-item.quiet { display: flex; }
+  .sidebar.menu-open button.streak-card { width: 100%; margin: 0 0 14px; }
+}

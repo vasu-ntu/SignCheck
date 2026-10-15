@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Eye, EyeOff, Flame, Gauge, Hand, LockKeyhole, LogOut, Pause, Play, RotateCcw, ShieldCheck, Sparkles, Square, Target, UserRound, Video, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Eye, EyeOff, Flame, Gauge, Hand, LockKeyhole, LogOut, Menu, Pause, Play, RotateCcw, ShieldCheck, Sparkles, Square, Target, UserRound, Video, X } from 'lucide-react';
 import { api } from './api.js';
 import { LandmarkCanvas, createLandmarkers, landmarkBounds, normalizeLiveFrame } from './landmarks.jsx';
 import { AdminView } from './admin.jsx';
@@ -106,6 +106,8 @@ function App({ user, onSignedOut, onUserChanged }) {
   const [attempts, setAttempts] = useState([]);
   const [helpOpen, setHelpOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // On narrow (phone-sized) screens the sidebar becomes a menu that opens from the top bar
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const profileAreaRef = useRef(null);
   // Reference animation speed: 1 = normal, 0.5 = half speed (shared by the reference and the attempt replay)
   const [referenceSpeed, setReferenceSpeed] = useState(1);
@@ -143,6 +145,22 @@ function App({ user, onSignedOut, onUserChanged }) {
 
   // When the camera stream is replaced, or this screen closes on sign out, switch the old stream off
   useEffect(() => () => cameraStream?.getTracks().forEach((track) => track.stop()), [cameraStream]);
+
+  // The phone menu closes whenever the page changes...
+  useEffect(() => { setMobileMenuOpen(false); }, [location.pathname]);
+  // ...and when Escape is pressed
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const closeOnEscape = (event) => { if (event.key === 'Escape') setMobileMenuOpen(false); };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [mobileMenuOpen]);
+
+  // Goes to a page from the sidebar, closing the phone menu first
+  const go = (path) => {
+    setMobileMenuOpen(false);
+    navigate(path);
+  };
 
   // Close the profile menu when the user clicks anywhere outside it
   useEffect(() => {
@@ -267,15 +285,20 @@ function App({ user, onSignedOut, onUserChanged }) {
   const sessionView = <SessionView sign={selected} stage={stage} speed={referenceSpeed} onSpeedChange={setReferenceSpeed} cameraStream={cameraStream} cameraError={cameraError} onEnableCamera={startPractice} onAnalyse={analyse} score={score} analysis={analysis} analysisError={analysisError} attemptFrames={attemptFrames} savedAttemptId={savedAttemptId} discardStatus={discardStatus} onDiscard={discardAttempt} onRetry={startPractice} onNext={endSession} onEnd={endSession} onHelp={() => setHelpOpen(true)} />;
 
   return <main className="app-shell">
-    <aside className="sidebar">
+    <aside className={`sidebar ${mobileMenuOpen ? 'menu-open' : ''}`}>
       <div className="brand"><span className="brand-mark"><Hand size={19} /></span><span>sign<span className="brand-accent">check</span></span></div>
-      <nav className="nav-list" aria-label="Main navigation"><button className={`nav-item ${view === 'practice' ? 'active' : ''}`} onClick={() => navigate(`/practice/${selected.id}`)}><Target size={18} /> Practice</button><button className={`nav-item ${view === 'progress' ? 'active' : ''}`} onClick={() => navigate('/progress')}><Gauge size={18} /> My progress</button><button className={`nav-item ${view === 'library' ? 'active' : ''}`} onClick={() => navigate('/library')}><Sparkles size={18} /> Sign library</button>{isAdmin && <button className={`nav-item ${view === 'admin' ? 'active' : ''}`} onClick={() => navigate('/admin')}><ShieldCheck size={18} /> Admin</button>}</nav>
-      <div className="sidebar-bottom">
-        <button className="streak-card" onClick={() => navigate('/progress')}><div className="streak-icon"><Flame size={20} /></div><div><strong>{streak} day streak</strong><span>{streak > 0 ? 'Keep it going!' : 'Practise today to start one'}</span></div><ArrowRight size={16} /></button>
-        <a className="nav-item quiet" href="#help" onClick={(event) => { event.preventDefault(); setHelpOpen(true); }}><CircleHelp size={18} /> How it works</a>
-        <div className="profile-area" ref={profileAreaRef}>
-          {menuOpen && <div className="profile-menu" role="menu"><button role="menuitem" onClick={() => { setMenuOpen(false); navigate('/profile'); }}><UserRound size={16} /> Edit profile</button><button role="menuitem" onClick={signOut}><LogOut size={16} /> Log out</button></div>}
-          <button className="profile" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><div className="avatar">{initials}</div><div><strong>{user.name}</strong><span>@{user.username}</span></div><ChevronDown size={16} /></button>
+      {/* Only shown on phone-sized screens, where it opens the menu below */}
+      <button className="mobile-menu-button" aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'} aria-expanded={mobileMenuOpen} aria-controls="app-menu" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}</button>
+      {/* On wide screens this wrapper doesn't affect the layout; on phones it becomes the drop-down menu */}
+      <div className="sidebar-menu" id="app-menu">
+        <nav className="nav-list" aria-label="Main navigation"><button className={`nav-item ${view === 'practice' ? 'active' : ''}`} onClick={() => go(`/practice/${selected.id}`)}><Target size={18} /> Practice</button><button className={`nav-item ${view === 'progress' ? 'active' : ''}`} onClick={() => go('/progress')}><Gauge size={18} /> My progress</button><button className={`nav-item ${view === 'library' ? 'active' : ''}`} onClick={() => go('/library')}><Sparkles size={18} /> Sign library</button>{isAdmin && <button className={`nav-item ${view === 'admin' ? 'active' : ''}`} onClick={() => go('/admin')}><ShieldCheck size={18} /> Admin</button>}</nav>
+        <div className="sidebar-bottom">
+          <button className="streak-card" onClick={() => go('/progress')}><div className="streak-icon"><Flame size={20} /></div><div><strong>{streak} day streak</strong><span>{streak > 0 ? 'Keep it going!' : 'Practise today to start one'}</span></div><ArrowRight size={16} /></button>
+          <a className="nav-item quiet" href="#help" onClick={(event) => { event.preventDefault(); setMobileMenuOpen(false); setHelpOpen(true); }}><CircleHelp size={18} /> How it works</a>
+          <div className="profile-area" ref={profileAreaRef}>
+            {menuOpen && <div className="profile-menu" role="menu"><button role="menuitem" onClick={() => { setMenuOpen(false); go('/profile'); }}><UserRound size={16} /> Edit profile</button><button role="menuitem" onClick={signOut}><LogOut size={16} /> Log out</button></div>}
+            <button className="profile" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><div className="avatar">{initials}</div><div><strong>{user.name}</strong><span>@{user.username}</span></div><ChevronDown size={16} /></button>
+          </div>
         </div>
       </div>
     </aside>
