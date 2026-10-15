@@ -8,7 +8,9 @@ const databasePath = path.join(dataDirectory, 'signcheck.db');
 const backupDirectory = path.join(dataDirectory, 'backups');
 const BACKUPS_TO_KEEP = 7;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-const UNIQUE_CONSTRAINT_FAILED = 2067; // SQLite's error code when a username is already taken
+// SQLite's error codes for "that already exists": 2067 for a unique column (like a username),
+// 1555 for a primary key (like a sign id)
+const ALREADY_EXISTS = new Set([2067, 1555]);
 
 const db = new DatabaseSync(databasePath);
 // Make SQLite enforce the links between tables (for example, an attempt must belong to a real user)
@@ -54,7 +56,34 @@ db.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+  -- One reference recording per sign, uploaded by an admin. It replaces the dataset recordings as the
+  -- reference learners watch and are scored against. The video itself is stored as a file in data/media/.
+  CREATE TABLE IF NOT EXISTS sign_references (
+    sign_id TEXT PRIMARY KEY REFERENCES signs(id),
+    frames TEXT NOT NULL,
+    frame_count INTEGER NOT NULL,
+    hand_frame_count INTEGER NOT NULL,
+    video_file TEXT,
+    video_type TEXT,
+    uploaded_by TEXT,
+    created_at TEXT NOT NULL
+  );
 `);
+
+// Adds a column to an existing table if it isn't there yet, so databases made by older versions get upgraded
+function addColumnIfMissing(table, column, definition) {
+  const exists = db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column);
+  if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+// Every existing account is a learner; only the built-in admin account gets 'admin'
+addColumnIfMissing('users', 'role', "TEXT NOT NULL DEFAULT 'learner'");
+// The label the sign has in the dataset file (for example 'thankyou' for 'thank-you'), so new signs need no code change
+addColumnIfMissing('signs', 'dataset_label', 'TEXT');
+addColumnIfMissing('signs', 'language', "TEXT NOT NULL DEFAULT 'ASL'");
+// When an admin removes a sign it is hidden, not erased, so learners' history for it is kept
+addColumnIfMissing('signs', 'deleted_at', 'TEXT');
+// Older signs get their dataset label the same way the server used to work it out (drop the hyphens)
+db.exec("UPDATE signs SET dataset_label = REPLACE(id, '-', '') WHERE dataset_label IS NULL");
 
 // Runs a group of changes together: either all of them are saved, or none are
 function inTransaction(work) {
@@ -69,25 +98,41 @@ function inTransaction(work) {
 }
 
 // Turn database rows (snake_case columns) back into the shapes the rest of the app already uses
-const toUser = (row) => row && { id: row.id, name: row.name, username: row.username, passwordSalt: row.password_salt, passwordHash: row.password_hash, createdAt: row.created_at };
-const toSign = (row) => ({ id: row.id, name: row.name, level: row.level, category: row.category, color: row.color });
+const toUser = (row) => row && { id: row.id, name: row.name, username: row.username, role: row.role, passwordSalt: row.password_salt, passwordHash: row.password_hash, createdAt: row.created_at };
+const toSign = (row) => ({ id: row.id, name: row.name, level: row.level, category: row.category, color: row.color, language: row.language });
+const toAdminSign = (row) => ({ ...toSign(row), datasetLabel: row.dataset_label, deleted: Boolean(row.deleted_at) });
 const toAttempt = (row) => ({ id: row.id, userId: row.user_id, signId: row.sign_id, score: row.score, feedback: JSON.parse(row.feedback), landmarkCount: row.landmark_count, source: row.source, modelVersion: row.model_version, createdAt: row.created_at });
 
 const statements = {
-  insertUser: db.prepare('INSERT INTO users (id, name, username, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
+  insertUser: db.prepare('INSERT INTO users (id, name, username, password_salt, password_hash, created_at, role) VALUES (?, ?, ?, ?, ?, ?, ?)'),
   userByUsername: db.prepare('SELECT * FROM users WHERE username = ?'),
   userById: db.prepare('SELECT * FROM users WHERE id = ?'),
   insertSession: db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'),
   liveSession: db.prepare('SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?'),
   deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
   deleteExpiredSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
-  insertSignIfNew: db.prepare('INSERT OR IGNORE INTO signs (id, name, level, category, color, position) VALUES (?, ?, ?, ?, ?, ?)'),
-  listSigns: db.prepare('SELECT * FROM signs ORDER BY position, name'),
-  signById: db.prepare('SELECT id FROM signs WHERE id = ?'),
+  insertSignIfNew: db.prepare('INSERT OR IGNORE INTO signs (id, name, level, category, color, position, dataset_label, language) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
+  insertSign: db.prepare('INSERT INTO signs (id, name, level, category, color, position, dataset_label, language) VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM signs), ?, ?)'),
+  updateSign: db.prepare('UPDATE signs SET name = ?, level = ?, category = ?, color = ?, dataset_label = ?, language = ? WHERE id = ?'),
+  setSignDeleted: db.prepare('UPDATE signs SET deleted_at = ? WHERE id = ?'),
+  listSigns: db.prepare('SELECT * FROM signs WHERE deleted_at IS NULL ORDER BY position, name'),
+  listAllSigns: db.prepare('SELECT * FROM signs ORDER BY position, name'),
+  signById: db.prepare('SELECT * FROM signs WHERE id = ?'),
   insertAttempt: db.prepare('INSERT INTO attempts (id, user_id, sign_id, score, feedback, landmark_count, source, model_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
   attemptsForUser: db.prepare('SELECT * FROM attempts WHERE user_id = ? ORDER BY created_at'),
+  getReference: db.prepare('SELECT * FROM sign_references WHERE sign_id = ?'),
+  referenceSummaries: db.prepare('SELECT sign_id, frame_count, hand_frame_count, video_file, created_at FROM sign_references'),
+  saveReference: db.prepare('INSERT OR REPLACE INTO sign_references (sign_id, frames, frame_count, hand_frame_count, video_file, video_type, uploaded_by, created_at) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)'),
+  setReferenceVideo: db.prepare('UPDATE sign_references SET video_file = ?, video_type = ? WHERE sign_id = ?'),
+  deleteReference: db.prepare('DELETE FROM sign_references WHERE sign_id = ?'),
   getMeta: db.prepare('SELECT value FROM meta WHERE key = ?'),
   setMeta: db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)'),
+  // Usage totals for the admin page. Only learners are counted, and no names or usernames are returned.
+  learnerCount: db.prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'learner'"),
+  attemptTotals: db.prepare("SELECT COUNT(*) AS total, ROUND(AVG(a.score)) AS average FROM attempts a JOIN users u ON u.id = a.user_id WHERE u.role = 'learner'"),
+  // Attempt times are saved in UTC; 'localtime' groups them by the computer's own calendar day instead
+  attemptsPerDay: db.prepare("SELECT date(a.created_at, 'localtime') AS day, COUNT(*) AS total FROM attempts a JOIN users u ON u.id = a.user_id WHERE u.role = 'learner' AND date(a.created_at, 'localtime') >= ? GROUP BY day ORDER BY day"),
+  attemptsPerSign: db.prepare("SELECT a.sign_id AS signId, COUNT(*) AS total, ROUND(AVG(a.score)) AS average, COUNT(DISTINCT a.user_id) AS learners FROM attempts a JOIN users u ON u.id = a.user_id WHERE u.role = 'learner' GROUP BY a.sign_id"),
 };
 
 // Users
@@ -96,10 +141,10 @@ export const findUserById = (id) => toUser(statements.userById.get(id));
 // Saves a new user. Returns false if the username is already taken.
 export function insertUser(user) {
   try {
-    statements.insertUser.run(user.id, user.name, user.username, user.passwordSalt, user.passwordHash, user.createdAt);
+    statements.insertUser.run(user.id, user.name, user.username, user.passwordSalt, user.passwordHash, user.createdAt, user.role || 'learner');
     return true;
   } catch (error) {
-    if (error.errcode === UNIQUE_CONSTRAINT_FAILED) return false;
+    if (ALREADY_EXISTS.has(error.errcode)) return false;
     throw error;
   }
 }
@@ -112,9 +157,40 @@ export function insertSession(session) {
 export const findLiveSession = (tokenHash) => statements.liveSession.get(tokenHash, Date.now());
 export const deleteSession = (tokenHash) => statements.deleteSession.run(tokenHash);
 
-// Signs
+// Signs. Learners only ever see signs that haven't been removed.
 export const listSigns = () => statements.listSigns.all().map(toSign);
-export const signExists = (signId) => typeof signId === 'string' && Boolean(statements.signById.get(signId));
+export const listAllSigns = () => statements.listAllSigns.all().map(toAdminSign);
+export const findSign = (signId) => {
+  const row = typeof signId === 'string' ? statements.signById.get(signId) : null;
+  return row ? toAdminSign(row) : null;
+};
+export const signExists = (signId) => {
+  const sign = findSign(signId);
+  return Boolean(sign && !sign.deleted);
+};
+// Adds a sign. Returns false if a sign with that id already exists (including a removed one).
+export function createSign(sign) {
+  try {
+    statements.insertSign.run(sign.id, sign.name, sign.level, sign.category, sign.color, sign.datasetLabel, sign.language);
+    return true;
+  } catch (error) {
+    if (ALREADY_EXISTS.has(error.errcode)) return false;
+    throw error;
+  }
+}
+export const updateSign = (sign) => statements.updateSign.run(sign.name, sign.level, sign.category, sign.color, sign.datasetLabel, sign.language, sign.id);
+export const setSignRemoved = (signId, removed) => statements.setSignDeleted.run(removed ? new Date().toISOString() : null, signId);
+
+// Uploaded reference recordings
+export function findUploadedReference(signId) {
+  const row = statements.getReference.get(signId);
+  return row ? { signId: row.sign_id, frames: JSON.parse(row.frames), frameCount: row.frame_count, handFrameCount: row.hand_frame_count, videoFile: row.video_file, videoType: row.video_type, createdAt: row.created_at } : null;
+}
+// A short description of every uploaded reference (without the landmark data), keyed by sign
+export const uploadedReferenceSummaries = () => Object.fromEntries(statements.referenceSummaries.all().map((row) => [row.sign_id, { frameCount: row.frame_count, handFrameCount: row.hand_frame_count, hasVideo: Boolean(row.video_file), uploadedAt: row.created_at }]));
+export const saveUploadedReference = (reference) => statements.saveReference.run(reference.signId, JSON.stringify(reference.frames), reference.frameCount, reference.handFrameCount, reference.uploadedBy, new Date().toISOString());
+export const setUploadedReferenceVideo = (signId, videoFile, videoType) => statements.setReferenceVideo.run(videoFile, videoType, signId);
+export const deleteUploadedReference = (signId) => statements.deleteReference.run(signId);
 
 // Attempts
 export const listAttemptsForUser = (userId) => statements.attemptsForUser.all(userId).map(toAttempt);
@@ -122,11 +198,31 @@ export function insertAttempt(attempt) {
   statements.insertAttempt.run(attempt.id, attempt.userId, attempt.signId, attempt.score, JSON.stringify(attempt.feedback), attempt.landmarkCount, attempt.source, attempt.modelVersion, attempt.createdAt);
 }
 
+// Usage analytics for the admin page: totals only, no individual learners
+export function usageAnalytics() {
+  // Attempts per day for the last 7 days (including today, in local time), with empty days shown as 0
+  const localDay = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date();
+    day.setDate(day.getDate() - (6 - index));
+    return localDay(day);
+  });
+  const counted = Object.fromEntries(statements.attemptsPerDay.all(days[0]).map((row) => [row.day, row.total]));
+  const totals = statements.attemptTotals.get();
+  return {
+    learners: statements.learnerCount.get().total,
+    attempts: totals.total,
+    averageScore: totals.average ?? 0,
+    attemptsPerDay: days.map((day) => ({ day, total: counted[day] || 0 })),
+    perSign: statements.attemptsPerSign.all().map((row) => ({ signId: row.signId, attempts: row.total, averageScore: row.average ?? 0, learners: row.learners })),
+  };
+}
+
 // Adds any sign in data/signs.json that the database doesn't have yet. Existing signs are left as they are,
 // so a new sign can still be added just by editing signs.json.
 async function addSignsFromFile() {
   const signs = await readJson('signs.json', []);
-  signs.forEach((sign, index) => statements.insertSignIfNew.run(sign.id, sign.name, sign.level, sign.category, sign.color, index));
+  signs.forEach((sign, index) => statements.insertSignIfNew.run(sign.id, sign.name, sign.level, sign.category, sign.color, index, sign.datasetLabel || sign.id.replaceAll('-', ''), sign.language || 'ASL'));
 }
 
 // One-off copy of the old JSON files into the database. The JSON files are only read, never changed or

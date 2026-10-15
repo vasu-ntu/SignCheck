@@ -16,6 +16,8 @@ data/*.tmp
 data/signcheck.db
 data/signcheck.db-*
 data/backups/
+# Reference videos uploaded on the admin page (the README asks for videos to stay out of Git)
+data/media/
 *.parquet
 *.zip
 *.mp4

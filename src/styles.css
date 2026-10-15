@@ -55,3 +55,46 @@ button.profile { width: 100%; border: 0; border-top: 1px solid var(--line); back
 .auth-form .primary-button { margin-top: 6px; }
 .auth-switch { margin: 20px 0 0; text-align: center; color: #838c87; font-size: 11px; }
 .auth-switch button { border: 0; background: transparent; color: var(--green); font-weight: 700; padding: 0; }
+/* Admin page: same cards, colours and type as the rest of the app */
+.admin-section { margin-bottom: 42px; }
+.admin-block { margin-bottom: 20px; }
+.admin-panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 19px; margin-bottom: 12px; }
+.admin-panel .panel-header h3 { font-size: 17px; }
+.day-bars { display: flex; align-items: stretch; gap: 10px; height: 130px; }
+.day-bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.day-bar b { color: #708179; font-size: 10px; }
+.day-bar small { color: #8a948e; font-size: 10px; }
+.day-bar-track { flex: 1; width: 100%; max-width: 34px; display: flex; align-items: flex-end; background: #f1f3ef; border-radius: 6px; overflow: hidden; }
+.day-bar-track span { display: block; width: 100%; background: #75b595; border-radius: 6px 6px 0 0; }
+.admin-sign-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+.admin-sign-row.removed { opacity: .65; }
+.admin-sign-copy { flex: 1; min-width: 150px; }
+.admin-sign-copy strong, .admin-sign-copy small { display: block; }
+.admin-sign-copy strong { font-size: 12px; }
+.admin-sign-copy small, .admin-reference-status { color: #8a948e; font-size: 10px; margin-top: 3px; }
+.status-pill { font-style: normal; font-size: 10px; font-weight: 600; color: #a56642; background: #fff3e8; border-radius: 20px; padding: 2px 8px; margin-left: 8px; }
+.admin-row-actions { display: flex; gap: 6px; }
+.small-button { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: transparent; color: #577066; border-radius: 7px; font-size: 11px; font-weight: 700; padding: 7px 10px; }
+.small-button.danger, .secondary-button.danger { color: #a56642; }
+.admin-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.admin-form-wide { grid-column: 1 / -1; }
+.auth-input select { border: 0; outline: 0; background: transparent; width: 100%; padding: 12px 0; color: var(--ink); font: inherit; font-size: 12px; }
+.admin-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.admin-success { margin: 12px 0 0; color: #37805f; background: #eff8f0; border-radius: 8px; padding: 10px 12px; font-size: 11px; line-height: 1.5; }
+.admin-reference { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 18px; }
+.reference-preview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.preview-stage { position: relative; min-height: 220px; border-radius: 11px; overflow: hidden; background: linear-gradient(145deg, #dceee6, #f7ead7); display: grid; place-items: center; text-align: center; }
+.preview-stage p { color: #63726b; font-size: 11px; padding: 0 20px; }
+.preview-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.preview-video { width: 100%; height: 220px; border-radius: 11px; background: #263b36; object-fit: contain; }
+.admin-uploader { margin-top: 14px; background: #fbfaf7; }
+.file-input { margin: 4px 0 2px; font-size: 12px; }
+.upload-progress { height: 5px; background: #e8ebe6; border-radius: 5px; margin-top: 12px; overflow: hidden; }
+.upload-progress span { display: block; height: 100%; background: #75b595; transition: width .1s linear; }
+.check-list { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 7px; }
+.check-list li { display: flex; align-items: center; gap: 8px; font-size: 11px; padding: 8px 10px; border-radius: 7px; }
+.check-list li.ok { background: #eff8f0; color: #37805f; }
+.check-list li.fail { background: #fff3e8; color: #a56642; }
+.check-list li span { flex: 1; }
+.check-list li small { color: inherit; opacity: .8; }
+@media (max-width: 720px) { .admin-form, .reference-preview { grid-template-columns: 1fr; } }

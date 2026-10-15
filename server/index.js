@@ -1,16 +1,24 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { createReadStream, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { dataDirectory } from './storage.js';
-import { initDatabase, insertAttempt, listAttemptsForUser, listSigns, signExists } from './db.js';
-import { checkSignup, clearedSessionCookie, createSession, createUser, deleteSession, publicUser, readSessionToken, sessionCookie, userForToken, verifyLogin } from './auth.js';
+import { createSign, deleteUploadedReference, findSign, findUploadedReference, initDatabase, insertAttempt, listAllSigns, listAttemptsForUser, listSigns, saveUploadedReference, setSignRemoved, setUploadedReferenceVideo, signExists, updateSign, uploadedReferenceSummaries, usageAnalytics } from './db.js';
+import { checkSignup, clearedSessionCookie, createSession, createUser, deleteSession, ensureAdminAccount, publicUser, readSessionToken, sessionCookie, userForToken, verifyLogin } from './auth.js';
 
 const port = Number(process.env.PORT || 3001);
 const processedPath = path.resolve(process.env.SIGNCHECK_PROCESSED || path.join(dataDirectory, 'processed/starter.jsonl'));
 const { compareSequences } = await import('./scoring.js');
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // a full 3-second attempt is well under 1 MB
+// Uploaded reference videos are kept in data/media/ (ignored by Git, as the README asks for videos)
+const mediaDirectory = path.join(dataDirectory, 'media');
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const VIDEO_EXTENSIONS = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
+const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
+const COLORS = ['coral', 'yellow', 'blue', 'pink'];
+const MAX_REFERENCE_FRAMES = 600;
+const MIN_REFERENCE_HAND_FRAMES = 10;
 
 // An error that should go back to the browser with a specific status code
 class RequestError extends Error {
@@ -39,14 +47,22 @@ async function readBody(request) {
   }
 }
 
+// Reads an uploaded file (sent as raw bytes rather than JSON), with a size limit
+async function readRawBody(request, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > limit) throw new RequestError(413, 'The video is too large (50 MB maximum)');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function readProcessedSequences() {
   if (!existsSync(processedPath)) return [];
   const lines = (await readFile(processedPath, 'utf8')).split('\n').filter(Boolean);
   return lines.map((line) => JSON.parse(line));
-}
-
-function datasetSignForId(signId) {
-  return signId.replace('thank-you', 'thankyou').replace('i-love-you', 'iloveyou');
 }
 
 // How many frames of a recording show at least one hand
@@ -54,14 +70,23 @@ function handFrameCount(sequence) {
   return sequence.frames.filter((frame) => frame.left_handMask.some(Boolean) || frame.right_handMask.some(Boolean)).length;
 }
 
-// All recordings for a sign, most complete first. The first one is the reference the
-// learner watches and is scored against; ties keep the order they appear in the file.
-async function referencesFor(signId) {
-  const sequences = (await readProcessedSequences()).filter((sequence) => sequence.sign === datasetSignForId(signId));
+// The dataset recordings for a sign, most complete first. Ties keep the order they appear in the file.
+async function datasetReferencesFor(sign) {
+  const sequences = (await readProcessedSequences()).filter((sequence) => sequence.sign === sign.datasetLabel);
   return sequences
     .map((sequence, index) => ({ sequence, index, hands: handFrameCount(sequence) }))
     .sort((first, second) => second.hands - first.hands || first.index - second.index)
     .map(({ sequence }) => sequence);
+}
+
+// All reference recordings for a sign. The first one is the reference learners watch and are scored against:
+// an admin-uploaded recording if there is one, otherwise the most complete dataset recording.
+async function referencesFor(signId) {
+  const sign = findSign(signId);
+  if (!sign) return [];
+  const uploaded = findUploadedReference(signId);
+  const dataset = await datasetReferencesFor(sign);
+  return uploaded ? [{ sign: sign.datasetLabel, frames: uploaded.frames, source: 'admin-upload' }, ...dataset] : dataset;
 }
 
 async function isKnownSign(signId) {
@@ -70,6 +95,149 @@ async function isKnownSign(signId) {
 
 // Trims text fields from the browser to a sensible length before saving them
 const shortText = (value) => (typeof value === 'string' ? value.slice(0, 300) : null);
+// Tidies a text field: trims it and squashes repeated spaces
+const cleanText = (value) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
+
+// Checks the admin's sign form and returns either an error message or the cleaned-up details
+function checkSignDetails(body) {
+  const name = cleanText(body.name);
+  const category = cleanText(body.category);
+  const language = cleanText(body.language) || 'ASL';
+  const datasetLabel = cleanText(body.datasetLabel).toLowerCase();
+  if (!name || name.length > 40) return { error: 'Enter a sign name (up to 40 characters).' };
+  if (!LEVELS.includes(body.level)) return { error: 'Choose a level.' };
+  if (!category || category.length > 30) return { error: 'Enter a category (up to 30 characters).' };
+  if (language.length > 20) return { error: 'The language can be up to 20 characters.' };
+  if (!COLORS.includes(body.color)) return { error: 'Choose a colour.' };
+  if (datasetLabel && !/^[a-z0-9_-]{1,40}$/.test(datasetLabel)) return { error: 'Dataset labels can only use letters, numbers, - and _.' };
+  return { name, level: body.level, category, language, color: body.color, datasetLabel };
+}
+
+// Checks landmark data sent from the admin's browser has exactly the shape the scoring code expects,
+// and keeps only those fields
+function cleanReferenceFrames(frames) {
+  if (!Array.isArray(frames) || !frames.length || frames.length > MAX_REFERENCE_FRAMES) return { error: `A reference needs between 1 and ${MAX_REFERENCE_FRAMES} frames.` };
+  const isPointList = (list, size) => Array.isArray(list) && list.length === size && list.every((point) => point === null || (Array.isArray(point) && point.length === 3 && point.every(Number.isFinite)));
+  const isMaskList = (list, size) => Array.isArray(list) && list.length === size && list.every((value) => typeof value === 'boolean');
+  const valid = frames.every((frame) => frame && isPointList(frame.left_hand, 21) && isPointList(frame.right_hand, 21) && isPointList(frame.pose, 33) && isMaskList(frame.left_handMask, 21) && isMaskList(frame.right_handMask, 21) && isMaskList(frame.poseMask, 33));
+  if (!valid) return { error: 'The landmark data is not in the expected format.' };
+  const cleaned = frames.map((frame, index) => ({ frame: index, left_hand: frame.left_hand, right_hand: frame.right_hand, pose: frame.pose, left_handMask: frame.left_handMask, right_handMask: frame.right_handMask, poseMask: frame.poseMask, normalizationValid: Boolean(frame.normalizationValid) }));
+  const hands = handFrameCount({ frames: cleaned });
+  if (hands < MIN_REFERENCE_HAND_FRAMES) return { error: `A hand needs to be visible in at least ${MIN_REFERENCE_HAND_FRAMES} frames (found ${hands}).` };
+  return { frames: cleaned, handFrames: hands };
+}
+
+// Deletes an uploaded video file, ignoring it if it's already gone
+function removeVideoFile(fileName) {
+  if (!fileName) return;
+  const filePath = path.join(mediaDirectory, path.basename(fileName));
+  if (existsSync(filePath)) unlinkSync(filePath);
+}
+
+// Sends a stored video, supporting the "Range" requests browsers use to skip around in a video
+function sendVideo(request, response, fileName, contentType) {
+  const filePath = path.join(mediaDirectory, path.basename(fileName));
+  if (!existsSync(filePath)) return sendJson(response, 404, { error: 'The video file is missing' });
+  const size = statSync(filePath).size;
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || '');
+  if (range && (range[1] || range[2])) {
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start >= size || start > end) {
+      response.writeHead(416, { 'Content-Range': `bytes */${size}` });
+      return response.end();
+    }
+    response.writeHead(206, { 'Content-Type': contentType, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes' });
+    return createReadStream(filePath, { start, end }).pipe(response);
+  }
+  response.writeHead(200, { 'Content-Type': contentType, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
+  return createReadStream(filePath).pipe(response);
+}
+
+// Handles every /api/admin/... request. The caller has already checked the user is the admin.
+async function handleAdmin(request, response, pathname, user) {
+  if (request.method === 'GET' && pathname === '/api/admin/analytics') return sendJson(response, 200, usageAnalytics());
+
+  if (request.method === 'GET' && pathname === '/api/admin/signs') {
+    // Count the dataset recordings each sign has, so the admin can see where each reference comes from
+    const datasetCounts = {};
+    (await readProcessedSequences()).forEach((sequence) => { datasetCounts[sequence.sign] = (datasetCounts[sequence.sign] || 0) + 1; });
+    const uploaded = uploadedReferenceSummaries();
+    const signs = listAllSigns().map((sign) => ({ ...sign, uploadedReference: uploaded[sign.id] || null, datasetRecordings: datasetCounts[sign.datasetLabel] || 0 }));
+    return sendJson(response, 200, { signs });
+  }
+
+  if (request.method === 'POST' && pathname === '/api/admin/signs') {
+    const details = checkSignDetails(await readBody(request));
+    if (details.error) return sendJson(response, 400, { error: details.error });
+    // The sign's id comes from its name (for example "Good morning" becomes "good-morning") and never changes,
+    // because it's used in page addresses and saved attempts
+    const id = details.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!id) return sendJson(response, 400, { error: 'The sign name needs at least one letter or number.' });
+    const sign = { ...details, id, datasetLabel: details.datasetLabel || id.replaceAll('-', '') };
+    if (!createSign(sign)) return sendJson(response, 409, { error: 'A sign with this name already exists (it may have been removed, in which case restore it instead).' });
+    return sendJson(response, 201, { sign: findSign(id) });
+  }
+
+  const match = /^\/api\/admin\/signs\/([^/]+)(\/[a-z/]+)?$/.exec(pathname);
+  if (!match) return sendJson(response, 404, { error: 'Not found' });
+  const sign = findSign(match[1]);
+  if (!sign) return sendJson(response, 404, { error: 'Unknown sign' });
+  const action = match[2] || '';
+
+  if (request.method === 'POST' && action === '') {
+    const details = checkSignDetails(await readBody(request));
+    if (details.error) return sendJson(response, 400, { error: details.error });
+    updateSign({ ...details, id: sign.id, datasetLabel: details.datasetLabel || sign.datasetLabel });
+    return sendJson(response, 200, { sign: findSign(sign.id) });
+  }
+  if (request.method === 'POST' && action === '/remove') {
+    // Hidden from learners, but the sign, its reference and everyone's attempts are kept
+    setSignRemoved(sign.id, true);
+    return sendJson(response, 200, { sign: findSign(sign.id) });
+  }
+  if (request.method === 'POST' && action === '/restore') {
+    setSignRemoved(sign.id, false);
+    return sendJson(response, 200, { sign: findSign(sign.id) });
+  }
+  if (request.method === 'POST' && action === '/reference') {
+    const body = await readBody(request);
+    const checked = cleanReferenceFrames(body.frames);
+    if (checked.error) return sendJson(response, 400, { error: checked.error });
+    // Replacing a reference also removes the old video
+    removeVideoFile(findUploadedReference(sign.id)?.videoFile);
+    saveUploadedReference({ signId: sign.id, frames: checked.frames, frameCount: checked.frames.length, handFrameCount: checked.handFrames, uploadedBy: user.id });
+    return sendJson(response, 201, { reference: uploadedReferenceSummaries()[sign.id] });
+  }
+  if (request.method === 'POST' && action === '/reference/remove') {
+    // The sign goes back to using the dataset recordings
+    removeVideoFile(findUploadedReference(sign.id)?.videoFile);
+    deleteUploadedReference(sign.id);
+    return sendJson(response, 200, { removed: true });
+  }
+  if (request.method === 'PUT' && action === '/reference/video') {
+    const reference = findUploadedReference(sign.id);
+    if (!reference) return sendJson(response, 409, { error: 'Save the landmark reference before uploading its video.' });
+    const contentType = String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const extension = VIDEO_EXTENSIONS[contentType];
+    if (!extension) return sendJson(response, 415, { error: 'Upload an MP4, WebM or MOV video.' });
+    const video = await readRawBody(request, MAX_VIDEO_BYTES);
+    if (!video.length) return sendJson(response, 400, { error: 'The video file is empty.' });
+    // A random file name, so nothing from the request ends up in a file path
+    const fileName = `${randomUUID()}.${extension}`;
+    mkdirSync(mediaDirectory, { recursive: true });
+    await writeFile(path.join(mediaDirectory, fileName), video);
+    removeVideoFile(reference.videoFile);
+    setUploadedReferenceVideo(sign.id, fileName, contentType);
+    return sendJson(response, 201, { reference: uploadedReferenceSummaries()[sign.id] });
+  }
+  if (request.method === 'GET' && action === '/reference/video') {
+    const reference = findUploadedReference(sign.id);
+    if (!reference?.videoFile) return sendJson(response, 404, { error: 'This sign has no uploaded video' });
+    return sendVideo(request, response, reference.videoFile, reference.videoType);
+  }
+  return sendJson(response, 404, { error: 'Not found' });
+}
 
 const server = createServer(async (request, response) => {
   try {
@@ -107,6 +275,12 @@ const server = createServer(async (request, response) => {
     const user = await userForToken(readSessionToken(request));
     if (!user) return sendJson(response, 401, { error: 'Please sign in to continue.' });
 
+    // Admin routes: only the admin account may use them, whatever the browser sends
+    if (pathname.startsWith('/api/admin/')) {
+      if (user.role !== 'admin') return sendJson(response, 403, { error: 'Only the admin can do that.' });
+      return await handleAdmin(request, response, pathname, user);
+    }
+
     if (request.method === 'GET' && pathname === '/api/auth/me') return sendJson(response, 200, { user });
     if (request.method === 'GET' && pathname === '/api/signs') return sendJson(response, 200, { signs: listSigns() });
     if (request.method === 'GET' && pathname === '/api/attempts') {
@@ -118,7 +292,7 @@ const server = createServer(async (request, response) => {
       if (!(await isKnownSign(signId))) return sendJson(response, 404, { error: 'Unknown sign' });
       const sequences = await referencesFor(signId);
       if (!sequences.length) return sendJson(response, 404, { error: 'No reference sequence is available for this sign' });
-      return sendJson(response, 200, { signId, sequence: sequences[0], source: 'kaggle-landmark-sample' });
+      return sendJson(response, 200, { signId, sequence: sequences[0], source: sequences[0].source || 'kaggle-landmark-sample' });
     }
     if (request.method === 'GET' && pathname.startsWith('/api/self-test/')) {
       const signId = pathname.split('/').pop();
@@ -131,12 +305,14 @@ const server = createServer(async (request, response) => {
     if (request.method === 'POST' && pathname === '/api/analyze') {
       const body = await readBody(request);
       if (!(await isKnownSign(body.signId))) return sendJson(response, 400, { error: 'Unknown sign' });
+      const live = Boolean(body.sequence?.frames?.length);
       const sequences = await referencesFor(body.signId);
-      if (sequences.length < 2) return sendJson(response, 503, { error: 'No two processed reference sequences are available for this sign' });
-      const attempt = body.sequence?.frames?.length ? body.sequence : sequences[1];
+      // A live attempt needs one reference. The no-camera sample comparison needs a second recording to compare.
+      if (!sequences.length || (!live && sequences.length < 2)) return sendJson(response, 503, { error: 'No reference recording is available for this sign yet' });
+      const attempt = live ? body.sequence : sequences[1];
       const result = compareSequences(attempt, sequences[0]);
-      if (body.sequence?.frames?.length && result.coverage < 20) return sendJson(response, 422, { error: 'Not enough hand landmarks were detected. Keep your signing hand visible and improve lighting, then try again.' });
-      return sendJson(response, 200, { ...result, source: body.sequence?.frames?.length ? 'live-mediapipe-landmarks' : 'kaggle-landmark-sample', demo: !body.sequence?.frames?.length });
+      if (live && result.coverage < 20) return sendJson(response, 422, { error: 'Not enough hand landmarks were detected. Keep your signing hand visible and improve lighting, then try again.' });
+      return sendJson(response, 200, { ...result, source: live ? 'live-mediapipe-landmarks' : 'kaggle-landmark-sample', demo: !live });
     }
     if (request.method === 'POST' && pathname === '/api/attempts') {
       const body = await readBody(request);
@@ -167,6 +343,7 @@ const server = createServer(async (request, response) => {
   }
 });
 
-// Set up the database (tables, the one-off JSON copy and a backup) before accepting requests
+// Set up the database (tables, the one-off JSON copy, a backup and the admin account) before accepting requests
 await initDatabase();
+await ensureAdminAccount();
 server.listen(port, () => console.log(`SignCheck API listening on http://localhost:${port}`));

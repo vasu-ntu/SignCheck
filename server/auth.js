@@ -21,7 +21,12 @@ const cleanName = (value) => (typeof value === 'string' ? value.trim().replace(/
 const cleanUsername = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
 
 // Only these fields ever leave the server; the password hash and salt never do
-export const publicUser = ({ id, name, username }) => ({ id, name, username });
+export const publicUser = ({ id, name, username, role }) => ({ id, name, username, role: role || 'learner' });
+
+// The built-in admin account for this local demo. The team chose admin/admin on purpose, as an exception
+// to the sign-up password rules. Only its hash is stored, but anyone reading this code knows the password,
+// so it must be changed before the app is ever put somewhere other people can reach it.
+const DEFAULT_ADMIN = { username: 'admin', password: 'admin', name: 'Administrator' };
 
 export function passwordProblem(password) {
   if (typeof password !== 'string' || password.length < PASSWORD_MIN || password.length > PASSWORD_MAX || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
@@ -51,9 +56,23 @@ export async function createUser({ name, username, password }) {
   // Each user gets their own random salt, so two people with the same password get different hashes
   const passwordSalt = randomBytes(16).toString('hex');
   const passwordHash = await hashPassword(password, passwordSalt);
-  const user = { id: randomUUID(), name, username, passwordSalt, passwordHash, createdAt: new Date().toISOString() };
+  const user = { id: randomUUID(), name, username, passwordSalt, passwordHash, createdAt: new Date().toISOString(), role: 'learner' };
   // The database refuses a second account with the same username
   return insertUser(user) ? user : null;
+}
+
+// Creates the built-in admin account the first time the server starts. If it already exists it is left alone.
+export async function ensureAdminAccount() {
+  const existing = findUserByUsername(DEFAULT_ADMIN.username);
+  if (existing) {
+    // Someone signed up as "admin" before this feature existed; don't turn their learner account into an admin
+    if (existing.role !== 'admin') console.warn('A learner account is already called "admin", so the built-in admin account was not created.');
+    return;
+  }
+  const passwordSalt = randomBytes(16).toString('hex');
+  const passwordHash = await hashPassword(DEFAULT_ADMIN.password, passwordSalt);
+  insertUser({ id: randomUUID(), name: DEFAULT_ADMIN.name, username: DEFAULT_ADMIN.username, passwordSalt, passwordHash, createdAt: new Date().toISOString(), role: 'admin' });
+  console.log('Created the built-in admin account (username: admin)');
 }
 
 // Returns the user if the username and password match, otherwise null

@@ -1,7 +1,7 @@
 [
-  { "id": "thank-you", "name": "Thank you", "level": "Beginner", "category": "Everyday", "color": "coral" },
-  { "id": "hello", "name": "Hello", "level": "Beginner", "category": "Everyday", "color": "yellow" },
-  { "id": "please", "name": "Please", "level": "Beginner", "category": "Everyday", "color": "blue" },
-  { "id": "yes", "name": "Yes", "level": "Beginner", "category": "Everyday", "color": "pink" },
-  { "id": "no", "name": "No", "level": "Beginner", "category": "Everyday", "color": "yellow" }
+  { "id": "thank-you", "name": "Thank you", "level": "Beginner", "category": "Everyday", "color": "coral", "language": "ASL", "datasetLabel": "thankyou" },
+  { "id": "hello", "name": "Hello", "level": "Beginner", "category": "Everyday", "color": "yellow", "language": "ASL", "datasetLabel": "hello" },
+  { "id": "please", "name": "Please", "level": "Beginner", "category": "Everyday", "color": "blue", "language": "ASL", "datasetLabel": "please" },
+  { "id": "yes", "name": "Yes", "level": "Beginner", "category": "Everyday", "color": "pink", "language": "ASL", "datasetLabel": "yes" },
+  { "id": "no", "name": "No", "level": "Beginner", "category": "Everyday", "color": "yellow", "language": "ASL", "datasetLabel": "no" }
 ]

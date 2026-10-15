@@ -11,7 +11,11 @@ React client -> camera permission -> landmark capture boundary
 
 Users sign up and sign in with a username and password, and each user only sees their own attempts. Accounts, sessions, attempts and the sign list are stored in a SQLite database at `data/signcheck.db`, using Node's built-in `node:sqlite` module (no extra package). The server creates it on first start, adds any new signs from `data/signs.json`, and makes a dated copy in `data/backups/` on start-up and every 24 hours, keeping the newest 7. The database and backups are ignored by Git.
 
-Data saved before the database existed (`data/users.json`, `data/sessions.json` and `data/attempts.json`) is copied into the database once, on the first start. Those JSON files are only read, never changed, and are also ignored by Git. The included `data/processed/starter.jsonl` is a small processed demo sample; the full Kaggle dataset is intentionally excluded.
+Data saved before the database existed (`data/users.json`, `data/sessions.json` and `data/attempts.json`) is copied into the database once, on the first start. Those JSON files are only read, never changed, and are also ignored by Git.
+
+## Admin
+
+The server creates a built-in admin account on first start (username `admin`, password `admin`). This weak password is a deliberate choice for the local demo only and must be changed before the app is run anywhere other people can reach it. Signing in as admin shows an **Admin** page where you can add, edit, remove and restore signs, upload a reference video for a sign (the browser extracts the landmarks and checks their quality before saving), and see usage totals across learners. Removed signs are hidden from learners but their attempts are kept. Uploaded videos are stored in `data/media/`, which is ignored by Git. The included `data/processed/starter.jsonl` is a small processed demo sample; the full Kaggle dataset is intentionally excluded.
 
 ## Run locally
 
