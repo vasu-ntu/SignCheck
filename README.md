@@ -36,6 +36,10 @@ The limits for flagging issues were calibrated on the 60 dataset recordings with
 
 Hand position and shape issues are raised for about 18% of same-sign comparisons and 85% of different-sign comparisons. Movement comparisons did not separate correct from incorrect signs on this data, so movement feedback is worded as "where your movement differed most" rather than as an error, and movement counts for only 20% of the score.
 
+## My progress
+
+My progress shows your totals, badges, best and average score per sign, goals, a score trend per sign, your practice history (with delete) and the leaderboard. Badges are worked out from your saved attempts: first attempt, 10 attempts, a first score of 80% or more, and 80% or more on every sign. A goal is a target score for a sign; it appears as a marker on that sign's bar. The leaderboard only lists learners who switch it on in Edit profile, and shows only their name and best scores (the admin is never listed). The Sign library can be filtered by difficulty, category, language and practice status (Not started, Practising, or Mastered at a best score of 80% or more).
+
 ## Accounts
 
 Sign-up asks for a name, username and password, plus an optional email address. **Edit profile** (in the profile menu) changes your name and email and lets you change your password; changing it signs you out on your other devices. Usernames can't be changed.

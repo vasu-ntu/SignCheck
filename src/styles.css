@@ -131,3 +131,68 @@ button.profile { width: 100%; border: 0; border-top: 1px solid var(--line); back
 .fix-list li.fix-movement { border-left-color: #8fb7c9; }
 .fix-list strong { font-size: 11px; }
 .fix-list span { color: #6f7a74; font-size: 11px; line-height: 1.5; }
+/* My progress: goal marker, badges, goals, score trend, history and leaderboard */
+.progress-section { margin-bottom: 38px; }
+.wide-progress { position: relative; }
+.goal-marker { position: absolute; top: -4px; width: 2px; height: 13px; margin-left: -1px; background: #b8862f; border-radius: 1px; }
+.badge-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.badge-card { display: flex; gap: 11px; align-items: flex-start; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.badge-card strong, .badge-card small { display: block; }
+.badge-card strong { font-size: 12px; }
+.badge-card small { font-size: 10px; margin-top: 3px; color: #8a948e; }
+.badge-card p { margin: 6px 0 0; color: #8a948e; font-size: 10px; line-height: 1.45; }
+.badge-icon { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #eef0ec; color: #a4aca7; }
+.badge-card.earned .badge-icon { background: #fff1c4; color: #ae8734; }
+.badge-card.earned small { color: var(--green); font-weight: 700; }
+.badge-card.locked { opacity: .8; }
+.goal-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; margin-bottom: 8px; }
+.goal-row .sign-glyph { width: 34px; height: 34px; }
+.goal-copy { flex: 1; min-width: 140px; }
+.goal-copy strong, .goal-copy small { display: block; }
+.goal-copy strong { font-size: 12px; }
+.goal-copy small { color: #8a948e; font-size: 10px; margin-top: 3px; }
+.goal-reached { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #c9e9ce; color: #428052; }
+.goal-input { display: flex; align-items: center; gap: 4px; color: #77817d; font-size: 11px; }
+.goal-input input { width: 56px; border: 1px solid var(--line); border-radius: 7px; padding: 7px 8px; font: inherit; font-size: 12px; color: var(--ink); }
+.trend-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.trend-tab { border: 1px solid var(--line); background: #fff; color: #577066; border-radius: 20px; padding: 6px 12px; font-size: 11px; font-weight: 600; }
+.trend-tab.active { background: var(--mint); border-color: #b9dccb; color: var(--green); }
+.trend-chart { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px 6px 2px; }
+.trend-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.trend-grid { stroke: #eceee9; stroke-width: 1; }
+.trend-axis { fill: #8a948e; font-size: 10px; }
+.trend-goal { stroke: #d39a3a; stroke-width: 1.5; }
+.trend-goal-label { fill: #77817d; font-size: 10px; font-weight: 700; }
+.trend-line { fill: none; stroke: #3e8d6d; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend-point { fill: #3e8d6d; stroke: #fff; stroke-width: 2; }
+.trend-point.older { fill: #fff; stroke: #3e8d6d; stroke-width: 2; }
+.trend-value { fill: var(--ink); font-size: 11px; font-weight: 700; }
+.trend-hit { fill: transparent; cursor: pointer; outline: none; }
+.trend-hit:focus-visible { stroke: #3e8d6d; stroke-width: 1.5; }
+.trend-tooltip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); pointer-events: none; background: #1c2926; color: #fff; border-radius: 7px; padding: 7px 9px; font-size: 10px; line-height: 1.45; white-space: nowrap; display: grid; z-index: 2; }
+.trend-tooltip strong { font-size: 12px; }
+.history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.history-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 4px 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.history-main strong, .history-main small { display: block; }
+.history-main strong { font-size: 12px; }
+.history-main small { color: #8a948e; font-size: 10px; margin-top: 3px; }
+.history-score { font-family: 'Space Grotesk'; font-size: 16px; }
+.history-feedback { grid-column: 1 / -1; margin: 2px 0 0; color: #77817d; font-size: 10px; line-height: 1.5; }
+.table-scroll { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.leaderboard-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.leaderboard-table th { text-align: left; color: #8a948e; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: .8px; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.leaderboard-table td { padding: 10px 12px; border-bottom: 1px solid #f0f1ed; white-space: nowrap; }
+.leaderboard-table tr:last-child td { border-bottom: 0; }
+.leaderboard-table tr.you td { background: #f2f9f4; }
+.you-tag { font-style: normal; font-size: 9px; font-weight: 700; color: var(--green); background: var(--mint); border-radius: 20px; padding: 2px 7px; margin-left: 7px; }
+.inline-link { border: 0; background: transparent; color: var(--green); font-weight: 700; padding: 0; font-size: inherit; }
+/* Sign library filters, in one row under the search box */
+.library-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: -6px 0 20px; }
+.filter-select { display: grid; gap: 4px; font-size: 10px; color: #8a948e; font-weight: 700; }
+.filter-select select { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 12px; font-weight: 500; color: var(--ink); min-width: 130px; }
+/* Leaderboard switch in Edit profile */
+.toggle-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.toggle-row input { margin-top: 2px; width: 16px; height: 16px; accent-color: #28745c; }
+.toggle-row strong, .toggle-row small { display: block; }
+.toggle-row strong { font-size: 12px; }
+.toggle-row small { color: #8a948e; font-size: 11px; margin-top: 4px; line-height: 1.5; }

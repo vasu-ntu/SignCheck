@@ -68,6 +68,14 @@ db.exec(`
     uploaded_by TEXT,
     created_at TEXT NOT NULL
   );
+  -- Each learner's target score for a sign (one goal per sign)
+  CREATE TABLE IF NOT EXISTS goals (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sign_id TEXT NOT NULL,
+    target_score INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, sign_id)
+  );
   -- Password reset links. Like sessions, only a fingerprint of each link's secret is stored.
   CREATE TABLE IF NOT EXISTS password_resets (
     token_hash TEXT PRIMARY KEY,
@@ -95,6 +103,8 @@ db.exec("UPDATE signs SET dataset_label = REPLACE(id, '-', '') WHERE dataset_lab
 // An optional email address, used for password resets. Two accounts can't share one.
 addColumnIfMissing('users', 'email', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users (email) WHERE email IS NOT NULL');
+// Whether the learner has chosen to appear on the leaderboard. Off unless they switch it on.
+addColumnIfMissing('users', 'leaderboard_opt_in', 'INTEGER NOT NULL DEFAULT 0');
 
 // Runs a group of changes together: either all of them are saved, or none are
 function inTransaction(work) {
@@ -109,7 +119,7 @@ function inTransaction(work) {
 }
 
 // Turn database rows (snake_case columns) back into the shapes the rest of the app already uses
-const toUser = (row) => row && { id: row.id, name: row.name, username: row.username, email: row.email, role: row.role, passwordSalt: row.password_salt, passwordHash: row.password_hash, createdAt: row.created_at };
+const toUser = (row) => row && { id: row.id, name: row.name, username: row.username, email: row.email, role: row.role, leaderboardOptIn: Boolean(row.leaderboard_opt_in), passwordSalt: row.password_salt, passwordHash: row.password_hash, createdAt: row.created_at };
 const toSign = (row) => ({ id: row.id, name: row.name, level: row.level, category: row.category, color: row.color, language: row.language });
 const toAdminSign = (row) => ({ ...toSign(row), datasetLabel: row.dataset_label, deleted: Boolean(row.deleted_at) });
 const toAttempt = (row) => ({ id: row.id, userId: row.user_id, signId: row.sign_id, score: row.score, feedback: JSON.parse(row.feedback), landmarkCount: row.landmark_count, source: row.source, modelVersion: row.model_version, createdAt: row.created_at });
@@ -143,6 +153,12 @@ const statements = {
   insertAttempt: db.prepare('INSERT INTO attempts (id, user_id, sign_id, score, feedback, landmark_count, source, model_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
   attemptsForUser: db.prepare('SELECT * FROM attempts WHERE user_id = ? ORDER BY created_at'),
   deleteAttempt: db.prepare('DELETE FROM attempts WHERE id = ? AND user_id = ?'),
+  goalsForUser: db.prepare('SELECT sign_id, target_score FROM goals WHERE user_id = ?'),
+  saveGoal: db.prepare('INSERT OR REPLACE INTO goals (user_id, sign_id, target_score, updated_at) VALUES (?, ?, ?, ?)'),
+  deleteGoal: db.prepare('DELETE FROM goals WHERE user_id = ? AND sign_id = ?'),
+  setLeaderboardOptIn: db.prepare('UPDATE users SET leaderboard_opt_in = ? WHERE id = ?'),
+  // Best score per sign for every learner who chose to be on the leaderboard (removed signs don't count)
+  leaderboardRows: db.prepare("SELECT u.id AS user_id, u.name AS name, a.sign_id AS sign_id, MAX(a.score) AS best FROM users u JOIN attempts a ON a.user_id = u.id JOIN signs s ON s.id = a.sign_id WHERE u.role = 'learner' AND u.leaderboard_opt_in = 1 AND s.deleted_at IS NULL GROUP BY u.id, a.sign_id"),
   getReference: db.prepare('SELECT * FROM sign_references WHERE sign_id = ?'),
   referenceSummaries: db.prepare('SELECT sign_id, frame_count, hand_frame_count, video_file, created_at FROM sign_references'),
   saveReference: db.prepare('INSERT OR REPLACE INTO sign_references (sign_id, frames, frame_count, hand_frame_count, video_file, video_type, uploaded_by, created_at) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)'),
@@ -244,6 +260,29 @@ export const deleteUploadedReference = (signId) => statements.deleteReference.ru
 export const listAttemptsForUser = (userId) => statements.attemptsForUser.all(userId).map(toAttempt);
 // Deletes one of a user's own attempts. Returns false if it doesn't exist or belongs to someone else.
 export const deleteAttemptForUser = (attemptId, userId) => statements.deleteAttempt.run(attemptId, userId).changes > 0;
+
+// Goals: a target score per sign. Saving null removes the goal.
+export const listGoals = (userId) => statements.goalsForUser.all(userId).map((row) => ({ signId: row.sign_id, targetScore: row.target_score }));
+export function saveGoal(userId, signId, targetScore) {
+  if (targetScore === null) statements.deleteGoal.run(userId, signId);
+  else statements.saveGoal.run(userId, signId, targetScore, new Date().toISOString());
+}
+
+// Leaderboard
+export const setLeaderboardOptIn = (userId, optIn) => statements.setLeaderboardOptIn.run(optIn ? 1 : 0, userId);
+// One entry per opted-in learner who has practised: their name, best score per sign, and an overall score
+// (the average of their best scores across all current signs, counting signs not yet tried as 0)
+export function leaderboard() {
+  const signIds = listSigns().map((sign) => sign.id);
+  const people = new Map();
+  statements.leaderboardRows.all().forEach((row) => {
+    if (!people.has(row.user_id)) people.set(row.user_id, { userId: row.user_id, name: row.name, bestScores: {} });
+    people.get(row.user_id).bestScores[row.sign_id] = row.best;
+  });
+  return [...people.values()]
+    .map((person) => ({ ...person, overall: signIds.length ? Math.round(signIds.reduce((total, id) => total + (person.bestScores[id] || 0), 0) / signIds.length) : 0 }))
+    .sort((first, second) => second.overall - first.overall || first.name.localeCompare(second.name));
+}
 export function insertAttempt(attempt) {
   statements.insertAttempt.run(attempt.id, attempt.userId, attempt.signId, attempt.score, JSON.stringify(attempt.feedback), attempt.landmarkCount, attempt.source, attempt.modelVersion, attempt.createdAt);
 }

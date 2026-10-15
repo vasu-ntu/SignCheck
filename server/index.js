@@ -4,7 +4,7 @@ import { createReadStream, existsSync, mkdirSync, statSync, unlinkSync } from 'n
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { dataDirectory } from './storage.js';
-import { createSign, deleteAttemptForUser, deleteUploadedReference, findSign, findUploadedReference, initDatabase, insertAttempt, listAllSigns, listAttemptsForUser, listSigns, saveUploadedReference, setSignRemoved, setUploadedReferenceVideo, signExists, updateSign, uploadedReferenceSummaries, usageAnalytics } from './db.js';
+import { createSign, deleteAttemptForUser, findUserById, leaderboard, listGoals, saveGoal, setLeaderboardOptIn, deleteUploadedReference, findSign, findUploadedReference, initDatabase, insertAttempt, listAllSigns, listAttemptsForUser, listSigns, saveUploadedReference, setSignRemoved, setUploadedReferenceVideo, signExists, updateSign, uploadedReferenceSummaries, usageAnalytics } from './db.js';
 import { changePassword, checkSignup, clearedSessionCookie, createSession, createUser, deleteSession, ensureAdminAccount, publicUser, readSessionToken, requestPasswordReset, resetPassword, sessionCookie, updateProfile, userForToken, verifyLogin } from './auth.js';
 
 const port = Number(process.env.PORT || 3001);
@@ -315,6 +315,29 @@ const server = createServer(async (request, response) => {
       const result = await changePassword(user.id, await readBody(request), readSessionToken(request));
       if (result.error) return sendJson(response, 400, { error: result.error });
       return sendJson(response, 200, { changed: true });
+    }
+    // Choosing whether to appear on the leaderboard (only ever for your own account)
+    if (request.method === 'POST' && pathname === '/api/account/leaderboard') {
+      const body = await readBody(request);
+      if (typeof body.optIn !== 'boolean') return sendJson(response, 400, { error: 'optIn must be true or false' });
+      setLeaderboardOptIn(user.id, body.optIn);
+      return sendJson(response, 200, { user: publicUser(findUserById(user.id)) });
+    }
+    // Goals: a target score per sign, private to each learner
+    if (request.method === 'GET' && pathname === '/api/goals') return sendJson(response, 200, { goals: listGoals(user.id) });
+    if (request.method === 'POST' && pathname === '/api/goals') {
+      const body = await readBody(request);
+      if (!(await isKnownSign(body.signId))) return sendJson(response, 400, { error: 'Unknown sign' });
+      // An empty target removes the goal; otherwise it must be a whole number from 1 to 100
+      const clearing = body.targetScore === null || body.targetScore === '';
+      if (!clearing && !(Number.isInteger(body.targetScore) && body.targetScore >= 1 && body.targetScore <= 100)) return sendJson(response, 400, { error: 'Choose a target score from 1 to 100.' });
+      saveGoal(user.id, body.signId, clearing ? null : body.targetScore);
+      return sendJson(response, 200, { goals: listGoals(user.id) });
+    }
+    // Leaderboard: only learners who opted in, and only their name and best scores (no usernames or ids)
+    if (request.method === 'GET' && pathname === '/api/leaderboard') {
+      const entries = leaderboard().map(({ userId, name, bestScores, overall }) => ({ name, bestScores, overall, isYou: userId === user.id }));
+      return sendJson(response, 200, { entries, optedIn: Boolean(user.leaderboardOptIn) });
     }
     if (request.method === 'GET' && pathname === '/api/signs') return sendJson(response, 200, { signs: listSigns() });
     if (request.method === 'GET' && pathname === '/api/attempts') {

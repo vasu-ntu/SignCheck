@@ -6,6 +6,7 @@ import { api } from './api.js';
 import { LandmarkCanvas, createLandmarkers, landmarkBounds, normalizeLiveFrame } from './landmarks.jsx';
 import { AdminView } from './admin.jsx';
 import { ForgotPasswordPage, ProfileView, ResetPasswordPage, emailProblem, passwordProblem } from './account.jsx';
+import { ProgressView, practiceStatus } from './progress.jsx';
 import './styles.css';
 
 const CAPTURE_DURATION_MS = 3000;
@@ -53,8 +54,8 @@ function currentStreak(attempts) {
 // Best and average score for one sign, from this learner's attempts only
 function signStats(attempts, signId) {
   const scores = attempts.filter((attempt) => attempt.signId === signId).map((attempt) => attempt.score);
-  if (!scores.length) return { best: 0, average: 0 };
-  return { best: Math.max(...scores), average: Math.round(scores.reduce((total, value) => total + value, 0) / scores.length) };
+  if (!scores.length) return { best: 0, average: 0, count: 0 };
+  return { best: Math.max(...scores), average: Math.round(scores.reduce((total, value) => total + value, 0) / scores.length), count: scores.length };
 }
 
 function Root() {
@@ -218,6 +219,13 @@ function App({ user, onSignedOut, onUserChanged }) {
   }, [view]);
 
   // Discard removes the attempt from the learner's saved progress
+  // Deletes one of the learner's attempts from the practice history; returns whether it worked
+  const deleteAttempt = async (attemptId) => {
+    const result = await authed(`/api/attempts/${attemptId}/delete`, { method: 'POST', body: {} }).catch(() => null);
+    if (result?.ok) setAttempts((current) => current.filter((attempt) => attempt.id !== attemptId));
+    return Boolean(result?.ok);
+  };
+
   const discardAttempt = async () => {
     if (!savedAttemptId) return;
     setDiscardStatus('discarding');
@@ -275,7 +283,7 @@ function App({ user, onSignedOut, onUserChanged }) {
       <header className="topbar"><div><p className="eyebrow">{today}</p><h1>{greeting}, {firstName}.</h1></div><button className="icon-button" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={20} /></button></header>
       <Routes>
         <Route path="practice/:signId?" element={stage === 'reference' ? practiceView : sessionView} />
-        <Route path="progress" element={<ProgressView signs={signs} stats={stats} attempts={attempts} onPractice={() => navigate(`/practice/${selected.id}`)} />} />
+        <Route path="progress" element={<ProgressView signs={signs} stats={stats} attempts={attempts} onPractice={() => navigate(`/practice/${selected.id}`)} onDeleteAttempt={deleteAttempt} request={authed} onEditProfile={() => navigate('/profile')} />} />
         <Route path="library" element={<LibraryView signs={signs} stats={stats} search={search} setSearch={setSearch} onSelect={selectSign} />} />
         {/* Only the admin gets the admin page; anyone else is sent to Practice (the server also refuses them) */}
         <Route path="admin" element={isAdmin ? <AdminView onSignsChanged={loadSigns} /> : <Navigate to="/practice" replace />} />
@@ -363,15 +371,21 @@ function HelpPanel({ onClose }) {
   </section></div>;
 }
 
-function ProgressView({ signs, stats, attempts, onPractice }) {
-  const average = attempts.length ? Math.round(attempts.reduce((total, attempt) => total + attempt.score, 0) / attempts.length) : 0;
-  const best = attempts.length ? Math.max(...attempts.map((attempt) => attempt.score)) : 0;
-  return <section className="dashboard-view"><div className="view-heading"><div><p className="eyebrow">Your learning journey</p><h2>My progress</h2><p>See how your practice is building over time.</p></div><button className="primary-button compact-button" onClick={onPractice}>Practice a sign <ArrowRight size={17} /></button></div><div className="stat-grid"><div className="stat-card"><span>Attempts</span><strong>{attempts.length}</strong><small>saved sessions</small></div><div className="stat-card"><span>Average score</span><strong>{average}%</strong><small>across your attempts</small></div><div className="stat-card"><span>Personal best</span><strong>{best}%</strong><small>highest accuracy</small></div></div><div className="progress-section"><div className="subheading"><h3>Sign confidence</h3><span>{signs.length} signs</span></div>{signs.map((sign) => <div className="progress-card" key={sign.id}><span className={`sign-glyph ${sign.color}`}><Hand size={20} /></span><div><strong>{sign.name}</strong><small>{sign.category}</small></div><div className="wide-progress"><span style={{ width: `${stats[sign.id].best}%` }} /></div><b className="progress-scores">Best {stats[sign.id].best}% · Avg {stats[sign.id].average}%</b></div>)}</div></section>;
-}
-
 function LibraryView({ signs, stats, search, setSearch, onSelect }) {
-  const filtered = signs.filter((sign) => `${sign.name} ${sign.category}`.toLowerCase().includes(search.toLowerCase()));
-  return <section className="dashboard-view"><div className="view-heading"><div><p className="eyebrow">Build your vocabulary</p><h2>Sign library</h2><p>Choose a sign to learn and practise at your own pace.</p></div><span className="count-pill">{filtered.length} available</span></div><div className="library-search"><Sparkles size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search signs or categories" aria-label="Search signs" /></div><div className="library-grid">{filtered.map((sign) => <button className="library-card" key={sign.id} onClick={() => onSelect(sign)}><span className={`sign-glyph ${sign.color}`}><Hand size={27} /></span><span><strong>{sign.name}</strong><small>{sign.category} · {sign.level}</small></span><span className="library-progress">{stats[sign.id].best}%<ArrowRight size={16} /></span></button>)}</div>{!filtered.length && <div className="empty-state"><Sparkles size={25} /><strong>No matching signs</strong><p>Try another word or category.</p></div>}</section>;
+  // Each filter starts at "All"; the choices come from the signs themselves
+  const noFilters = { level: 'All', category: 'All', language: 'All', status: 'All' };
+  const [filters, setFilters] = useState(noFilters);
+  const choices = (values) => ['All', ...new Set(values.filter(Boolean))];
+  const filtered = signs.filter((sign) => `${sign.name} ${sign.category}`.toLowerCase().includes(search.toLowerCase())
+    && (filters.level === 'All' || sign.level === filters.level)
+    && (filters.category === 'All' || sign.category === filters.category)
+    && (filters.language === 'All' || (sign.language || 'ASL') === filters.language)
+    && (filters.status === 'All' || practiceStatus(stats[sign.id]) === filters.status));
+  const filterSelect = (key, label, values) => <label className="filter-select"><span>{label}</span><select value={filters[key]} onChange={(event) => setFilters({ ...filters, [key]: event.target.value })}>{values.map((value) => <option key={value}>{value}</option>)}</select></label>;
+  const filtering = Object.values(filters).some((value) => value !== 'All');
+  return <section className="dashboard-view"><div className="view-heading"><div><p className="eyebrow">Build your vocabulary</p><h2>Sign library</h2><p>Choose a sign to learn and practise at your own pace.</p></div><span className="count-pill">{filtered.length} available</span></div><div className="library-search"><Sparkles size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search signs or categories" aria-label="Search signs" /></div>
+    <div className="library-filters">{filterSelect('level', 'Difficulty', choices(signs.map((sign) => sign.level)))}{filterSelect('category', 'Category', choices(signs.map((sign) => sign.category)))}{filterSelect('language', 'Language', choices(signs.map((sign) => sign.language || 'ASL')))}{filterSelect('status', 'Practice status', ['All', 'Not started', 'Practising', 'Mastered'])}{filtering && <button className="inline-link" onClick={() => setFilters(noFilters)}>Clear filters</button>}</div>
+    <div className="library-grid">{filtered.map((sign) => <button className="library-card" key={sign.id} onClick={() => onSelect(sign)}><span className={`sign-glyph ${sign.color}`}><Hand size={27} /></span><span><strong>{sign.name}</strong><small>{sign.category} · {sign.level} · {practiceStatus(stats[sign.id])}</small></span><span className="library-progress">{stats[sign.id].best}%<ArrowRight size={16} /></span></button>)}</div>{!filtered.length && <div className="empty-state"><Sparkles size={25} /><strong>No matching signs</strong><p>Try another word or change the filters.</p></div>}</section>;
 }
 
 // Loads the sign's reference recording and shows it as a moving skeleton

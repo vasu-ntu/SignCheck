@@ -137,6 +137,28 @@ export function ProfileView({ user, onUserChanged }) {
   const [passwordMessage, setPasswordMessage] = useState(null);
   const [savingPassword, setSavingPassword] = useState(false);
   const [showPasswords, setShowPasswords] = useState(false);
+  const [leaderboardMessage, setLeaderboardMessage] = useState(null);
+  const [savingLeaderboard, setSavingLeaderboard] = useState(false);
+
+  // Joining or leaving the leaderboard saves straight away
+  const toggleLeaderboard = async (event) => {
+    const optIn = event.target.checked;
+    setLeaderboardMessage(null);
+    setSavingLeaderboard(true);
+    try {
+      const { ok, data } = await api('/api/account/leaderboard', { method: 'POST', body: { optIn } });
+      if (!ok) {
+        setLeaderboardMessage({ error: true, text: data.error || 'Could not update your leaderboard choice.' });
+        return;
+      }
+      onUserChanged(data.user);
+      setLeaderboardMessage({ error: false, text: optIn ? 'You are now on the leaderboard.' : 'You have left the leaderboard.' });
+    } catch {
+      setLeaderboardMessage({ error: true, text: 'Could not reach the server. Check that it is running.' });
+    } finally {
+      setSavingLeaderboard(false);
+    }
+  };
 
   const saveDetails = async (event) => {
     event.preventDefault();
@@ -213,6 +235,11 @@ export function ProfileView({ user, onUserChanged }) {
         {message(passwordMessage)}
         <div className="admin-actions admin-form-wide"><button type="submit" className="primary-button compact-button" disabled={savingPassword}>{savingPassword ? 'Saving...' : 'Change password'}</button></div>
       </form>
+    </div>
+    <div className="admin-panel account-panel">
+      <div className="subheading"><h3>Leaderboard</h3><span>Off unless you turn it on</span></div>
+      <label className="toggle-row"><input type="checkbox" checked={Boolean(user.leaderboardOptIn)} onChange={toggleLeaderboard} disabled={savingLeaderboard} /><span><strong>Show me on the leaderboard</strong><small>Other learners will see your name and your best score for each sign. Nothing else is shared, and you can leave at any time.</small></span></label>
+      {message(leaderboardMessage)}
     </div>
   </section>;
 }

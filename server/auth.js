@@ -37,7 +37,7 @@ function emailProblem(email) {
 
 // Only these fields ever leave the server; the password hash and salt never do.
 // This is only ever sent to the account's own owner.
-export const publicUser = ({ id, name, username, role, email }) => ({ id, name, username, role: role || 'learner', email: email || '' });
+export const publicUser = ({ id, name, username, role, email, leaderboardOptIn }) => ({ id, name, username, role: role || 'learner', email: email || '', leaderboardOptIn: Boolean(leaderboardOptIn) });
 
 // The built-in admin account for this local demo. The team chose admin/admin on purpose, as an exception
 // to the sign-up password rules. Only its hash is stored, but anyone reading this code knows the password,
