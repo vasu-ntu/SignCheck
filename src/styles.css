@@ -124,3 +124,10 @@ button.profile { width: 100%; border: 0; border-top: 1px solid var(--line); back
 .confidence-pill { display: inline-block; margin: 10px 0 0; font-size: 11px; font-weight: 700; color: var(--green); background: var(--mint); border-radius: 20px; padding: 5px 10px; }
 .quality-note { margin: 0 0 12px; color: #936d26; background: #fff4df; border-radius: 8px; padding: 9px 11px; font-size: 10px; line-height: 1.5; }
 @media (max-width: 900px) { .session-grid { grid-template-columns: 1fr; } }
+/* "What to fix" list under the score: up to three specific corrections */
+.fix-list { margin: 0 0 14px; }
+.fix-list ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.fix-list li { display: grid; gap: 4px; padding: 10px 12px; border-radius: 8px; background: #f7f4ee; border-left: 3px solid #e2b768; }
+.fix-list li.fix-movement { border-left-color: #8fb7c9; }
+.fix-list strong { font-size: 11px; }
+.fix-list span { color: #6f7a74; font-size: 11px; line-height: 1.5; }

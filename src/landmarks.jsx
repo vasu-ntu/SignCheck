@@ -80,7 +80,8 @@ export function landmarkBounds(frames) {
   return Number.isFinite(bounds.minX) ? bounds : null;
 }
 
-function drawLandmarkFrame(context, frame, bounds, ratio) {
+// `highlights` lists joints to mark in red, for example { left_hand: [4, 8], right_hand: [], pose: [] }
+function drawLandmarkFrame(context, frame, bounds, ratio, highlights) {
   const { width, height } = context.canvas;
   // Leave room around the drawing, with extra space at the bottom for the label in the corner
   const padX = 28 * ratio;
@@ -106,6 +107,16 @@ function drawLandmarkFrame(context, frame, bounds, ratio) {
       if (firstPoint && secondPoint && frame[`${type}Mask`][first] && frame[`${type}Mask`][second]) { connected.add(first); connected.add(second); const [firstX, firstY] = position(firstPoint); const [secondX, secondY] = position(secondPoint); context.beginPath(); context.moveTo(firstX, firstY); context.lineTo(secondX, secondY); context.stroke(); }
     });
     frame[type].forEach((point, index) => { if (point && frame[`${type}Mask`][index] && connected.has(index)) { const [x, y] = position(point); context.beginPath(); context.arc(x, y, (type === 'pose' ? 2 : 3) * ratio, 0, Math.PI * 2); context.fill(); } });
+    // Joints that were furthest from the reference are drawn larger, in red
+    (highlights?.[type] || []).forEach((index) => {
+      const point = frame[type][index];
+      if (!point || !frame[`${type}Mask`][index]) return;
+      const [x, y] = position(point);
+      context.fillStyle = '#d14b3c';
+      context.beginPath();
+      context.arc(x, y, 5 * ratio, 0, Math.PI * 2);
+      context.fill();
+    });
   };
   drawPoints('pose', '#5b947b', ARM_CONNECTIONS);
   drawPoints('left_hand', '#d8644d', HAND_CONNECTIONS);
@@ -113,14 +124,16 @@ function drawLandmarkFrame(context, frame, bounds, ratio) {
 }
 
 // Draws a recording as a moving skeleton (arms and hands) that loops while `playing` is true.
-// `speed` is 1 for normal speed or 0.5 for half speed.
-export function LandmarkCanvas({ frames, playing, speed = 1, className, label }) {
+// `speed` is 1 for normal speed or 0.5 for half speed; `highlights` marks joints in red.
+export function LandmarkCanvas({ frames, playing, speed = 1, highlights = null, className, label }) {
   const canvasRef = useRef(null);
-  // The drawing loop reads these refs, so play/pause and speed changes work without restarting the animation
+  // The drawing loop reads these refs, so play/pause, speed and highlight changes work without restarting the animation
   const playingRef = useRef(playing);
   const speedRef = useRef(speed);
+  const highlightsRef = useRef(highlights);
   useEffect(() => { playingRef.current = playing; }, [playing]);
   useEffect(() => { speedRef.current = speed; }, [speed]);
+  useEffect(() => { highlightsRef.current = highlights; }, [highlights]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -152,7 +165,7 @@ export function LandmarkCanvas({ frames, playing, speed = 1, className, label })
       } else {
         lastStep = null;
       }
-      drawLandmarkFrame(context, shown[frameIndex], bounds, ratio);
+      drawLandmarkFrame(context, shown[frameIndex], bounds, ratio, highlightsRef.current);
       animationFrame = requestAnimationFrame(draw);
     };
     animationFrame = requestAnimationFrame(draw);

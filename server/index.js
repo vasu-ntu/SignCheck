@@ -344,7 +344,9 @@ const server = createServer(async (request, response) => {
       if (!frames.length) return sendJson(response, 422, { error: 'We couldn\'t see your hands or body during the attempt. Make sure the camera shows you from head to waist, improve the lighting, then try again.' });
       const sequences = await referencesFor(body.signId);
       if (!sequences.length) return sendJson(response, 503, { error: 'No reference recording is available for this sign yet' });
-      const result = compareSequences(body.sequence, sequences[0]);
+      // Compare with the three most complete reference recordings and keep the closest match, so one
+      // unusual recording doesn't decide the score
+      const result = sequences.slice(0, 3).map((reference) => compareSequences(body.sequence, reference)).reduce((best, next) => (next.score > best.score ? next : best));
       // Too few hand points to compare fairly: reject rather than give a misleading score
       if (result.coverage < 20) return sendJson(response, 422, { error: 'Not enough hand landmarks were detected. Keep your signing hand visible and improve lighting, then try again.' });
       const tracking = trackingConfidence(frames);

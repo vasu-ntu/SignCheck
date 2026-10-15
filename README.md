@@ -17,6 +17,25 @@ Data saved before the database existed (`data/users.json`, `data/sessions.json` 
 
 **Try it yourself** first explains why the camera is needed, then asks for camera permission. During a session the reference animation and the camera are shown side by side, with the score and feedback underneath. The countdown and the 3-second attempt can be paused, resumed or stopped (stopping saves nothing). The camera turns off as soon as scoring starts, or when you leave the session. After scoring, your attempt is replayed as a skeleton next to the reference (from the hand and body points only; no video is stored), with a confidence value and an option to discard the attempt. If nothing was tracked, or too few hand points were found, the attempt is rejected with an explanation instead of a score. The reference can play at normal or half speed.
 
+## Scoring
+
+Scoring (`server/scoring.js`, version `landmark-trajectory-v6-dtw`) works like this:
+
+1. It trims the still frames from both recordings and lines the attempt up with the reference in time (dynamic time warping), so signing faster or slower isn't penalised.
+2. It compares the attempt with the three most complete reference recordings for the sign and keeps the best match. It also tries the attempt with the hands swapped and as a mirror image, so either hand can be used.
+3. The score is 80% hand position (how close each hand point is) and 20% palm movement. If the palm movement can't be measured, the score uses hand position alone.
+
+Feedback lists up to three specific issues: where the signing hand was, which fingers were shaped differently, and the part of the sign (start, middle or end) where the movement differed most. The joints furthest from the reference are marked red on the attempt replay.
+
+The limits for flagging issues were calibrated on the 60 dataset recordings with at least 10 hand frames. Each recording was compared with recordings of the same sign by other signers and with other signs:
+
+| | Same sign (median) | Different sign (median) | Chance a correct sign scores higher than a wrong one |
+|---|---|---|---|
+| Previous scoring (v5) | 20 | 19 | 0.58 |
+| Current scoring (v6) | 56 | 38 | 0.86 |
+
+Hand position and shape issues are raised for about 18% of same-sign comparisons and 85% of different-sign comparisons. Movement comparisons did not separate correct from incorrect signs on this data, so movement feedback is worded as "where your movement differed most" rather than as an error, and movement counts for only 20% of the score.
+
 ## Accounts
 
 Sign-up asks for a name, username and password, plus an optional email address. **Edit profile** (in the profile menu) changes your name and email and lets you change your password; changing it signs you out on your other devices. Usernames can't be changed.

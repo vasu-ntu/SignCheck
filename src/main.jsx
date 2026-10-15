@@ -425,7 +425,7 @@ function SessionView({ sign, stage, speed, onSpeedChange, cameraStream, cameraEr
         <p className="pane-label">{stage === 'feedback' ? 'Your attempt' : 'Your camera'}</p>
         {stage === 'explain' && <CameraExplain onEnable={onEnableCamera} />}
         {stage === 'camera' && <CameraCard stream={cameraStream} cameraError={cameraError} onEnable={onEnableCamera} onAnalyse={onAnalyse} />}
-        {stage === 'feedback' && <AttemptReplay frames={attemptFrames} playing={playing} speed={speed} />}
+        {stage === 'feedback' && <AttemptReplay frames={attemptFrames} playing={playing} speed={speed} highlights={analysis?.details?.highlights} />}
         {stage === 'analysis-error' && <AnalysisError message={analysisError} onRetry={onRetry} />}
       </div>
     </div>
@@ -439,9 +439,10 @@ function CameraExplain({ onEnable }) {
 }
 
 // Replays the learner's last attempt as a skeleton, from the points captured in the browser (no video)
-function AttemptReplay({ frames, playing, speed }) {
+function AttemptReplay({ frames, playing, speed, highlights }) {
   const drawable = frames?.length && landmarkBounds(frames);
-  return <><div className="reference-stage attempt-stage">{drawable ? <LandmarkCanvas frames={frames} playing={playing} speed={speed} className="reference-canvas" label="Replay of your attempt" /> : <p className="attempt-empty">There is nothing to replay for this attempt.</p>}<span className="reference-label">Your attempt</span></div><p className="pane-note">Replayed from the hand and body points of your attempt. No video is kept.</p></>;
+  const marked = ['left_hand', 'right_hand', 'pose'].some((type) => highlights?.[type]?.length);
+  return <><div className="reference-stage attempt-stage">{drawable ? <LandmarkCanvas frames={frames} playing={playing} speed={speed} highlights={highlights} className="reference-canvas" label="Replay of your attempt" /> : <p className="attempt-empty">There is nothing to replay for this attempt.</p>}<span className="reference-label">Your attempt</span></div><p className="pane-note">{marked ? 'Red dots mark the joints that were furthest from the reference. ' : ''}Replayed from the hand and body points of your attempt. No video is kept.</p></>;
 }
 
 function CameraCard({ stream, cameraError, onEnable, onAnalyse }) {
@@ -598,8 +599,11 @@ function FeedbackCard({ score, analysis, onRetry, onNext, savedAttemptId, discar
   const hasConfidence = Number.isFinite(analysis?.confidence);
   return <div className="session-feedback">
     <div className="score-stage"><div className="score-ring"><span>{score}</span><small>/100</small></div><div><p className="eyebrow">Your accuracy</p><h3>{score >= 80 ? 'Nice work!' : 'Keep practising'}</h3><p className="score-summary">{windowNote || 'Landmark distance comparison complete.'}</p>{hasConfidence && <p className="confidence-pill">Confidence {analysis.confidence}%</p>}</div></div>
-    <div className="feedback-list"><div className="feedback-item good"><span><Check size={16} /></span><div><strong>Hand position · {analysis?.handScore ?? score}%</strong><p>{feedback.handShape || 'Hand comparison complete.'}</p></div></div><div className="feedback-item improve"><span><ArrowRight size={16} /></span><div><strong>Movement · {analysis?.movementScore ?? score}%</strong><p>{feedback.movement || 'Movement comparison complete.'}</p></div></div></div>
+    <div className="feedback-list"><div className="feedback-item good"><span><Check size={16} /></span><div><strong>Hand position · {analysis?.handScore ?? score}%</strong><p>{feedback.handShape || 'Hand comparison complete.'}</p></div></div><div className="feedback-item improve"><span><ArrowRight size={16} /></span><div><strong>Movement · {analysis?.movementScore === null ? 'not measured' : `${analysis?.movementScore ?? score}%`}</strong><p>{feedback.movement || 'Movement comparison complete.'}</p></div></div></div>
     {/* Tracking problems the scoring noticed, such as missing hand points */}
+    {/* The specific things to fix, most important first, each with a suggested correction */}
+    {analysis?.details?.issues?.length > 0 && <div className="fix-list"><p className="eyebrow">What to fix</p><ol>{analysis.details.issues.map((issue) => <li key={issue.title} className={`fix-${issue.area}`}><strong>{issue.title}</strong><span>{issue.tip}</span></li>)}</ol></div>}
+    {analysis?.details?.usedOtherHand && <p className="demo-note">You signed with your other hand, so your attempt was compared as a mirror image. That's fine.</p>}
     {feedback.quality && <p className="quality-note">{feedback.quality}</p>}
     <p className="demo-note">Live hand and body points compared with the reference for this sign.{hasConfidence && ` Confidence shows how sure SignCheck is about this score: it combines how clearly your hands were tracked (${analysis.trackingConfidence}%) and how much of them could be compared (${analysis.comparisonConfidence}%).`}</p>
     <div className="button-row"><button className="secondary-button" onClick={onRetry}><RotateCcw size={17} /> Try again</button><button className="primary-button" onClick={onNext}>Next sign <ArrowRight size={18} /></button></div>
