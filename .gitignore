@@ -12,6 +12,10 @@ data/users.json
 data/sessions.json
 data/attempts.json
 data/*.tmp
+# The SQLite database and its backups hold the same private data
+data/signcheck.db
+data/signcheck.db-*
+data/backups/
 *.parquet
 *.zip
 *.mp4

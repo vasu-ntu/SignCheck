@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { dataDirectory, readJson, updateJson } from './storage.js';
+import { dataDirectory } from './storage.js';
+import { initDatabase, insertAttempt, listAttemptsForUser, listSigns, signExists } from './db.js';
 import { checkSignup, clearedSessionCookie, createSession, createUser, deleteSession, publicUser, readSessionToken, sessionCookie, userForToken, verifyLogin } from './auth.js';
 
 const port = Number(process.env.PORT || 3001);
@@ -64,7 +65,7 @@ async function referencesFor(signId) {
 }
 
 async function isKnownSign(signId) {
-  return typeof signId === 'string' && (await readJson('signs.json', [])).some((sign) => sign.id === signId);
+  return signExists(signId);
 }
 
 // Trims text fields from the browser to a sensible length before saving them
@@ -107,11 +108,10 @@ const server = createServer(async (request, response) => {
     if (!user) return sendJson(response, 401, { error: 'Please sign in to continue.' });
 
     if (request.method === 'GET' && pathname === '/api/auth/me') return sendJson(response, 200, { user });
-    if (request.method === 'GET' && pathname === '/api/signs') return sendJson(response, 200, { signs: await readJson('signs.json', []) });
+    if (request.method === 'GET' && pathname === '/api/signs') return sendJson(response, 200, { signs: listSigns() });
     if (request.method === 'GET' && pathname === '/api/attempts') {
       // Each user only ever gets their own attempts back
-      const attempts = (await readJson('attempts.json', [])).filter((attempt) => attempt.userId === user.id);
-      return sendJson(response, 200, { attempts });
+      return sendJson(response, 200, { attempts: listAttemptsForUser(user.id) });
     }
     if (request.method === 'GET' && pathname.startsWith('/api/reference/')) {
       const signId = pathname.split('/').pop();
@@ -156,7 +156,7 @@ const server = createServer(async (request, response) => {
         modelVersion: shortText(body.modelVersion) || 'unknown',
         createdAt: new Date().toISOString(),
       };
-      await updateJson('attempts.json', [], (attempts) => [...attempts, attempt]);
+      insertAttempt(attempt);
       return sendJson(response, 201, { attempt });
     }
     return sendJson(response, 404, { error: 'Not found' });
@@ -167,4 +167,6 @@ const server = createServer(async (request, response) => {
   }
 });
 
+// Set up the database (tables, the one-off JSON copy and a backup) before accepting requests
+await initDatabase();
 server.listen(port, () => console.log(`SignCheck API listening on http://localhost:${port}`));

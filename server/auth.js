@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { readJson, updateJson } from './storage.js';
+import { deleteSession as removeSession, findLiveSession, findUserById, findUserByUsername, insertSession, insertUser } from './db.js';
 
 const scryptAsync = promisify(scrypt);
 
@@ -51,20 +51,16 @@ export async function createUser({ name, username, password }) {
   // Each user gets their own random salt, so two people with the same password get different hashes
   const passwordSalt = randomBytes(16).toString('hex');
   const passwordHash = await hashPassword(password, passwordSalt);
-  let created = null;
-  await updateJson('users.json', [], (users) => {
-    if (users.some((user) => user.username === username)) return users;
-    created = { id: randomUUID(), name, username, passwordSalt, passwordHash, createdAt: new Date().toISOString() };
-    return [...users, created];
-  });
-  return created;
+  const user = { id: randomUUID(), name, username, passwordSalt, passwordHash, createdAt: new Date().toISOString() };
+  // The database refuses a second account with the same username
+  return insertUser(user) ? user : null;
 }
 
 // Returns the user if the username and password match, otherwise null
 export async function verifyLogin(usernameInput, passwordInput) {
   const username = cleanUsername(usernameInput);
   if (!username || typeof passwordInput !== 'string' || !passwordInput || passwordInput.length > PASSWORD_MAX) return null;
-  const user = (await readJson('users.json', [])).find((entry) => entry.username === username);
+  const user = findUserByUsername(username);
   if (!user) {
     // Do the same slow work anyway so the response time doesn't reveal which usernames exist
     await hashPassword(passwordInput, DUMMY_SALT);
@@ -83,27 +79,22 @@ const hashToken = (token) => createHash('sha256').update(token).digest('hex');
 export async function createSession(userId) {
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
-  await updateJson('sessions.json', [], (sessions) => [
-    // Tidy away expired sessions while we're here
-    ...sessions.filter((session) => session.expiresAt > now),
-    { tokenHash: hashToken(token), userId, createdAt: now, expiresAt: now + SESSION_SECONDS * 1000 },
-  ]);
+  // insertSession also tidies away expired sessions
+  insertSession({ tokenHash: hashToken(token), userId, createdAt: now, expiresAt: now + SESSION_SECONDS * 1000 });
   return token;
 }
 
 export async function deleteSession(token) {
   if (!token) return;
-  const tokenHash = hashToken(token);
-  await updateJson('sessions.json', [], (sessions) => sessions.filter((session) => session.tokenHash !== tokenHash && session.expiresAt > Date.now()));
+  removeSession(hashToken(token));
 }
 
 // Works out who is making the request from their session token, or null if nobody is signed in
 export async function userForToken(token) {
   if (!token) return null;
-  const tokenHash = hashToken(token);
-  const session = (await readJson('sessions.json', [])).find((entry) => entry.tokenHash === tokenHash && entry.expiresAt > Date.now());
+  const session = findLiveSession(hashToken(token));
   if (!session) return null;
-  const user = (await readJson('users.json', [])).find((entry) => entry.id === session.userId);
+  const user = findUserById(session.user_id);
   return user ? publicUser(user) : null;
 }
 

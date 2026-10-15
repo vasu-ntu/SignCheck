@@ -9,7 +9,9 @@ React client -> camera permission -> landmark capture boundary
              -> application API -> attempt persistence
 ```
 
-Users sign up and sign in with a username and password, and each user only sees their own attempts. Accounts, sessions and attempts are stored in `data/users.json`, `data/sessions.json` and `data/attempts.json`. These files are created when first needed and are ignored by Git. Database-backed storage is not implemented yet. The included `data/processed/starter.jsonl` is a small processed demo sample; the full Kaggle dataset is intentionally excluded.
+Users sign up and sign in with a username and password, and each user only sees their own attempts. Accounts, sessions, attempts and the sign list are stored in a SQLite database at `data/signcheck.db`, using Node's built-in `node:sqlite` module (no extra package). The server creates it on first start, adds any new signs from `data/signs.json`, and makes a dated copy in `data/backups/` on start-up and every 24 hours, keeping the newest 7. The database and backups are ignored by Git.
+
+Data saved before the database existed (`data/users.json`, `data/sessions.json` and `data/attempts.json`) is copied into the database once, on the first start. Those JSON files are only read, never changed, and are also ignored by Git. The included `data/processed/starter.jsonl` is a small processed demo sample; the full Kaggle dataset is intentionally excluded.
 
 ## Run locally
 
