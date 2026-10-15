@@ -13,6 +13,10 @@ Users sign up and sign in with a username and password, and each user only sees 
 
 Data saved before the database existed (`data/users.json`, `data/sessions.json` and `data/attempts.json`) is copied into the database once, on the first start. Those JSON files are only read, never changed, and are also ignored by Git.
 
+## Practice session
+
+**Try it yourself** first explains why the camera is needed, then asks for camera permission. During a session the reference animation and the camera are shown side by side, with the score and feedback underneath. The countdown and the 3-second attempt can be paused, resumed or stopped (stopping saves nothing). The camera turns off as soon as scoring starts, or when you leave the session. After scoring, your attempt is replayed as a skeleton next to the reference (from the hand and body points only; no video is stored), with a confidence value and an option to discard the attempt. If nothing was tracked, or too few hand points were found, the attempt is rejected with an explanation instead of a score. The reference can play at normal or half speed.
+
 ## Accounts
 
 Sign-up asks for a name, username and password, plus an optional email address. **Edit profile** (in the profile menu) changes your name and email and lets you change your password; changing it signs you out on your other devices. Usernames can't be changed.

@@ -142,6 +142,7 @@ const statements = {
   signById: db.prepare('SELECT * FROM signs WHERE id = ?'),
   insertAttempt: db.prepare('INSERT INTO attempts (id, user_id, sign_id, score, feedback, landmark_count, source, model_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
   attemptsForUser: db.prepare('SELECT * FROM attempts WHERE user_id = ? ORDER BY created_at'),
+  deleteAttempt: db.prepare('DELETE FROM attempts WHERE id = ? AND user_id = ?'),
   getReference: db.prepare('SELECT * FROM sign_references WHERE sign_id = ?'),
   referenceSummaries: db.prepare('SELECT sign_id, frame_count, hand_frame_count, video_file, created_at FROM sign_references'),
   saveReference: db.prepare('INSERT OR REPLACE INTO sign_references (sign_id, frames, frame_count, hand_frame_count, video_file, video_type, uploaded_by, created_at) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)'),
@@ -241,6 +242,8 @@ export const deleteUploadedReference = (signId) => statements.deleteReference.ru
 
 // Attempts
 export const listAttemptsForUser = (userId) => statements.attemptsForUser.all(userId).map(toAttempt);
+// Deletes one of a user's own attempts. Returns false if it doesn't exist or belongs to someone else.
+export const deleteAttemptForUser = (attemptId, userId) => statements.deleteAttempt.run(attemptId, userId).changes > 0;
 export function insertAttempt(attempt) {
   statements.insertAttempt.run(attempt.id, attempt.userId, attempt.signId, attempt.score, JSON.stringify(attempt.feedback), attempt.landmarkCount, attempt.source, attempt.modelVersion, attempt.createdAt);
 }

@@ -4,7 +4,7 @@ import { createReadStream, existsSync, mkdirSync, statSync, unlinkSync } from 'n
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { dataDirectory } from './storage.js';
-import { createSign, deleteUploadedReference, findSign, findUploadedReference, initDatabase, insertAttempt, listAllSigns, listAttemptsForUser, listSigns, saveUploadedReference, setSignRemoved, setUploadedReferenceVideo, signExists, updateSign, uploadedReferenceSummaries, usageAnalytics } from './db.js';
+import { createSign, deleteAttemptForUser, deleteUploadedReference, findSign, findUploadedReference, initDatabase, insertAttempt, listAllSigns, listAttemptsForUser, listSigns, saveUploadedReference, setSignRemoved, setUploadedReferenceVideo, signExists, updateSign, uploadedReferenceSummaries, usageAnalytics } from './db.js';
 import { changePassword, checkSignup, clearedSessionCookie, createSession, createUser, deleteSession, ensureAdminAccount, publicUser, readSessionToken, requestPasswordReset, resetPassword, sessionCookie, updateProfile, userForToken, verifyLogin } from './auth.js';
 
 const port = Number(process.env.PORT || 3001);
@@ -91,6 +91,18 @@ async function referencesFor(signId) {
 
 async function isKnownSign(signId) {
   return signExists(signId);
+}
+
+// How clearly the hands were tracked during an attempt, from 0 to 100: the hand model's own certainty in each
+// frame, with frames where no hand was found counting as 0
+function trackingConfidence(frames) {
+  const scores = frames.map((frame) => {
+    const values = [frame?.detection?.left_hand, frame?.detection?.right_hand].filter(Number.isFinite);
+    if (values.length) return Math.min(1, Math.max(...values));
+    // Older clients don't send the model's certainty, so fall back to "was a hand found at all"
+    return frame?.left_handMask?.some?.(Boolean) || frame?.right_handMask?.some?.(Boolean) ? 1 : 0;
+  });
+  return scores.length ? Math.round((scores.reduce((total, value) => total + value, 0) / scores.length) * 100) : 0;
 }
 
 // Trims text fields from the browser to a sensible length before saving them
@@ -327,14 +339,16 @@ const server = createServer(async (request, response) => {
     if (request.method === 'POST' && pathname === '/api/analyze') {
       const body = await readBody(request);
       if (!(await isKnownSign(body.signId))) return sendJson(response, 400, { error: 'Unknown sign' });
-      const live = Boolean(body.sequence?.frames?.length);
+      const frames = Array.isArray(body.sequence?.frames) ? body.sequence.frames : [];
+      // Nothing tracked at all: give a clear error instead of a score (it used to score a stored sample here)
+      if (!frames.length) return sendJson(response, 422, { error: 'We couldn\'t see your hands or body during the attempt. Make sure the camera shows you from head to waist, improve the lighting, then try again.' });
       const sequences = await referencesFor(body.signId);
-      // A live attempt needs one reference. The no-camera sample comparison needs a second recording to compare.
-      if (!sequences.length || (!live && sequences.length < 2)) return sendJson(response, 503, { error: 'No reference recording is available for this sign yet' });
-      const attempt = live ? body.sequence : sequences[1];
-      const result = compareSequences(attempt, sequences[0]);
-      if (live && result.coverage < 20) return sendJson(response, 422, { error: 'Not enough hand landmarks were detected. Keep your signing hand visible and improve lighting, then try again.' });
-      return sendJson(response, 200, { ...result, source: live ? 'live-mediapipe-landmarks' : 'kaggle-landmark-sample', demo: !live });
+      if (!sequences.length) return sendJson(response, 503, { error: 'No reference recording is available for this sign yet' });
+      const result = compareSequences(body.sequence, sequences[0]);
+      // Too few hand points to compare fairly: reject rather than give a misleading score
+      if (result.coverage < 20) return sendJson(response, 422, { error: 'Not enough hand landmarks were detected. Keep your signing hand visible and improve lighting, then try again.' });
+      const tracking = trackingConfidence(frames);
+      return sendJson(response, 200, { ...result, trackingConfidence: tracking, comparisonConfidence: result.coverage, confidence: Math.round((tracking + result.coverage) / 2), source: 'live-mediapipe-landmarks', demo: false });
     }
     if (request.method === 'POST' && pathname === '/api/attempts') {
       const body = await readBody(request);
@@ -356,6 +370,12 @@ const server = createServer(async (request, response) => {
       };
       insertAttempt(attempt);
       return sendJson(response, 201, { attempt });
+    }
+    // Discard an attempt. The owner check is part of the delete, so nobody can remove someone else's attempt.
+    const discard = /^\/api\/attempts\/([^/]+)\/delete$/.exec(pathname);
+    if (request.method === 'POST' && discard) {
+      if (!deleteAttemptForUser(discard[1], user.id)) return sendJson(response, 404, { error: 'Attempt not found' });
+      return sendJson(response, 200, { deleted: true });
     }
     return sendJson(response, 404, { error: 'Not found' });
   } catch (error) {

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
-import { ArrowRight, Check, ChevronDown, CircleHelp, Eye, EyeOff, Flame, Gauge, Hand, LockKeyhole, LogOut, Play, RotateCcw, ShieldCheck, Sparkles, Target, UserRound, Video, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleHelp, Eye, EyeOff, Flame, Gauge, Hand, LockKeyhole, LogOut, Pause, Play, RotateCcw, ShieldCheck, Sparkles, Square, Target, UserRound, Video, X } from 'lucide-react';
 import { api } from './api.js';
 import { LandmarkCanvas, createLandmarkers, landmarkBounds, normalizeLiveFrame } from './landmarks.jsx';
 import { AdminView } from './admin.jsx';
@@ -106,6 +106,13 @@ function App({ user, onSignedOut, onUserChanged }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const profileAreaRef = useRef(null);
+  // Reference animation speed: 1 = normal, 0.5 = half speed (shared by the reference and the attempt replay)
+  const [referenceSpeed, setReferenceSpeed] = useState(1);
+  // The hand and body points from the last attempt, replayed next to the reference after scoring
+  const [attemptFrames, setAttemptFrames] = useState(null);
+  const [savedAttemptId, setSavedAttemptId] = useState(null);
+  // none → discarding → discarded (or failed)
+  const [discardStatus, setDiscardStatus] = useState('none');
 
   // Which page to show comes from the address bar, so refreshing keeps you on the same page
   const view = location.pathname.startsWith('/progress') ? 'progress' : location.pathname.startsWith('/library') ? 'library' : location.pathname.startsWith('/admin') ? 'admin' : location.pathname.startsWith('/profile') ? 'profile' : 'practice';
@@ -148,6 +155,10 @@ function App({ user, onSignedOut, onUserChanged }) {
     cameraStream?.getTracks().forEach((track) => track.stop());
     setCameraStream(null);
     setAnalysisError('');
+    // Keep the attempt's points in the browser only, so it can be replayed next to the reference
+    setAttemptFrames(capture.sequence.frames);
+    setSavedAttemptId(null);
+    setDiscardStatus('none');
     const response = await authed('/api/analyze', { method: 'POST', body: { signId: selected.id, sequence: capture.sequence } }).catch(() => null);
     if (!response?.ok) {
       setAnalysisError(response?.data?.error || 'Analysis could not be completed. Keep your hands visible and try again.');
@@ -160,7 +171,10 @@ function App({ user, onSignedOut, onUserChanged }) {
     setStage('feedback');
     const saved = await authed('/api/attempts', { method: 'POST', body: { signId: selected.id, score: result.score, feedback: result.feedback, landmarkCount: capture.landmarkCount, source: result.source, modelVersion: result.modelVersion } }).catch(() => null);
     // Add the new attempt straight away so My progress is up to date without waiting for a reload
-    if (saved?.ok) setAttempts((current) => [...current, saved.data.attempt]);
+    if (saved?.ok) {
+      setAttempts((current) => [...current, saved.data.attempt]);
+      setSavedAttemptId(saved.data.attempt.id);
+    }
   };
 
   const startPractice = async () => {
@@ -176,7 +190,7 @@ function App({ user, onSignedOut, onUserChanged }) {
       setCameraStream(stream);
       setStage('camera');
     } catch (error) {
-      const message = error.name === 'NotAllowedError' ? 'Camera permission was denied. Allow camera access in your browser settings, then choose Enable camera.' : error.name === 'NotFoundError' ? 'No camera was found. Connect a webcam and try again.' : 'The camera could not be started. Check browser permissions and try again.';
+      const message = error.name === 'NotAllowedError' ? 'Camera permission was denied. Click the camera icon in the address bar and choose Allow (on a Mac you may also need System Settings → Privacy & Security → Camera), then choose Enable camera.' : error.name === 'NotFoundError' ? 'No camera was found. Connect a webcam and try again.' : 'The camera could not be started. Check browser permissions and try again.';
       setCameraError(message);
       setStage('camera');
     }
@@ -187,9 +201,38 @@ function App({ user, onSignedOut, onUserChanged }) {
     setSelfTest(data);
   };
 
+  const stopCamera = () => {
+    cameraStream?.getTracks().forEach((track) => track.stop());
+    setCameraStream(null);
+  };
+
+  // Leaving a practice session always turns the camera off
+  const endSession = () => {
+    stopCamera();
+    setStage('reference');
+  };
+
+  // Going to another page also ends the session, so the camera never stays on in the background
+  useEffect(() => {
+    if (view !== 'practice' && stage !== 'reference') endSession();
+  }, [view]);
+
+  // Discard removes the attempt from the learner's saved progress
+  const discardAttempt = async () => {
+    if (!savedAttemptId) return;
+    setDiscardStatus('discarding');
+    const result = await authed(`/api/attempts/${savedAttemptId}/delete`, { method: 'POST', body: {} }).catch(() => null);
+    if (!result?.ok) {
+      setDiscardStatus('failed');
+      return;
+    }
+    setAttempts((current) => current.filter((attempt) => attempt.id !== savedAttemptId));
+    setDiscardStatus('discarded');
+  };
+
   // Picking a sign changes the address, which is what selects it. Switching signs within Practice replaces
   // the history entry, so the back button goes to the previous page instead of through every sign clicked.
-  const selectSign = (sign) => { navigate(`/practice/${sign.id}`, { replace: view === 'practice' }); setStage('reference'); };
+  const selectSign = (sign) => { navigate(`/practice/${sign.id}`, { replace: view === 'practice' }); endSession(); };
 
   const signOut = async () => {
     setMenuOpen(false);
@@ -209,8 +252,11 @@ function App({ user, onSignedOut, onUserChanged }) {
 
   const practiceView = <div className="content-grid">
     <section className="practice-column"><div className="section-heading"><div><p className="eyebrow">Today’s practice</p><h2>Choose a sign to practise</h2></div><span className="count-pill">{signs.length} supported signs</span></div><div className="sign-list">{signs.map((sign) => <button key={sign.name} className={`sign-row ${selected.name === sign.name ? 'selected' : ''}`} onClick={() => selectSign(sign)}><span className={`sign-glyph ${sign.color}`}><Hand size={23} /></span><span className="sign-copy"><strong>{sign.name}</strong><span>{sign.category} <i>·</i> {sign.level}</span></span><span className="progress-mini"><span style={{ width: `${stats[sign.id].best}%` }} /></span><span className="percent">{stats[sign.id].best}%</span><ChevronDown className="row-arrow" size={17} /></button>)}</div><button className="library-link" onClick={() => navigate('/library')}>Browse full sign library <ArrowRight size={16} /></button><div className="session-note"><div className="note-icon"><Sparkles size={18} /></div><div><strong>Small steps add up</strong><p>Practising one sign well is better than rushing through ten.</p></div></div></section>
-    <section className="practice-panel" aria-live="polite"><div className="panel-header"><div><p className="eyebrow">Practice sign</p><h2>{selected.name}</h2></div><span className="difficulty">{selected.level}</span></div>{stage === 'reference' && <ReferenceCard key={selected.id} sign={selected} onStart={startPractice} onSelfTest={runSelfTest} selfTest={selfTest} />}{stage === 'camera' && <CameraCard stream={cameraStream} cameraError={cameraError} onEnable={startPractice} onAnalyse={analyse} />}{stage === 'feedback' && <FeedbackCard score={score} analysis={analysis} onRetry={startPractice} onNext={() => setStage('reference')} />}{stage === 'analysis-error' && <AnalysisError message={analysisError} onRetry={startPractice} />}</section>
+    <section className="practice-panel" aria-live="polite"><div className="panel-header"><div><p className="eyebrow">Practice sign</p><h2>{selected.name}</h2></div><span className="difficulty">{selected.level}</span></div><ReferenceCard key={selected.id} sign={selected} speed={referenceSpeed} onSpeedChange={setReferenceSpeed} onStart={() => setStage('explain')} onSelfTest={runSelfTest} selfTest={selfTest} /></section>
   </div>;
+
+  // During a practice session the sign list is hidden so the reference, camera, score and feedback all fit on screen together
+  const sessionView = <SessionView sign={selected} stage={stage} speed={referenceSpeed} onSpeedChange={setReferenceSpeed} cameraStream={cameraStream} cameraError={cameraError} onEnableCamera={startPractice} onAnalyse={analyse} score={score} analysis={analysis} analysisError={analysisError} attemptFrames={attemptFrames} savedAttemptId={savedAttemptId} discardStatus={discardStatus} onDiscard={discardAttempt} onRetry={startPractice} onNext={endSession} onEnd={endSession} onHelp={() => setHelpOpen(true)} />;
 
   return <main className="app-shell">
     <aside className="sidebar">
@@ -228,7 +274,7 @@ function App({ user, onSignedOut, onUserChanged }) {
     <section className="workspace" id="practice">
       <header className="topbar"><div><p className="eyebrow">{today}</p><h1>{greeting}, {firstName}.</h1></div><button className="icon-button" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={20} /></button></header>
       <Routes>
-        <Route path="practice/:signId?" element={practiceView} />
+        <Route path="practice/:signId?" element={stage === 'reference' ? practiceView : sessionView} />
         <Route path="progress" element={<ProgressView signs={signs} stats={stats} attempts={attempts} onPractice={() => navigate(`/practice/${selected.id}`)} />} />
         <Route path="library" element={<LibraryView signs={signs} stats={stats} search={search} setSearch={setSearch} onSelect={selectSign} />} />
         {/* Only the admin gets the admin page; anyone else is sent to Practice (the server also refuses them) */}
@@ -313,7 +359,7 @@ function HelpPanel({ onClose }) {
       <li><strong>Try it yourself</strong><span>Enable your camera and start a timed attempt. Perform the sign naturally, then hold the final position briefly.</span></li>
       <li><strong>Review your feedback</strong><span>See your hand position and movement scores, then try again or move to the next sign.</span></li>
     </ol>
-    <div className="capture-guidance"><span>Frame: head to waist</span><span>Distance: about 1 metre</span><span>Face and hands visible</span><span>Natural sign speed</span></div>
+    <div className="capture-guidance">{CAPTURE_TIPS.map((tip) => <span key={tip}>{tip}</span>)}</div>
   </section></div>;
 }
 
@@ -329,7 +375,7 @@ function LibraryView({ signs, stats, search, setSearch, onSelect }) {
 }
 
 // Loads the sign's reference recording and shows it as a moving skeleton
-function ReferenceCanvas({ sign, playing, onReady }) {
+function ReferenceCanvas({ sign, playing, speed, onReady }) {
   const [frames, setFrames] = useState(null);
   useEffect(() => {
     let active = true;
@@ -341,28 +387,81 @@ function ReferenceCanvas({ sign, playing, onReady }) {
     }).catch(() => {});
     return () => { active = false; };
   }, [sign.id]);
-  return frames ? <LandmarkCanvas frames={frames} playing={playing} className="reference-canvas" label={`${sign.name} landmark reference animation`} /> : null;
+  return frames ? <LandmarkCanvas frames={frames} playing={playing} speed={speed} className="reference-canvas" label={`${sign.name} landmark reference animation`} /> : null;
 }
 
-function ReferenceCard({ sign, onStart, onSelfTest, selfTest }) {
-  const [playing, setPlaying] = useState(false);
-  // Show the hand picture until the animation has loaded (and keep it if the animation can't load)
+// Tips shown before and during capture: framing, distance, lighting and camera angle
+const CAPTURE_TIPS = ['Frame: head to waist', 'Distance: about 1 metre', 'Light: face a window or lamp', 'Camera: chest height, facing you', 'Face and hands visible', 'Natural sign speed'];
+const COUNTDOWN_MS = 2100; // "3, 2, 1" at 0.7 seconds each
+
+// Switches the reference between normal and half speed
+const SpeedButton = ({ speed, onChange }) => <button className="speed-button" onClick={() => onChange(speed === 1 ? 0.5 : 1)} aria-label={`Reference speed: ${speed === 1 ? 'normal' : 'half'}. Click to switch.`} title="Reference speed">{speed === 1 ? '1×' : '0.5×'}</button>;
+
+// The reference area: the hand picture until the animation loads (or if it can't), then the moving skeleton
+function ReferenceStage({ sign, playing, speed }) {
   const [animationReady, setAnimationReady] = useState(false);
-  return <><div className="reference-stage">{!animationReady && <div className={`reference-hand ${sign.color} ${playing ? 'playing' : ''}`}><Hand size={92} strokeWidth={1.15} /></div>}<div className="reference-ring ring-one" /><div className="reference-ring ring-two" /><ReferenceCanvas sign={sign} playing={playing} onReady={setAnimationReady} /><span className="reference-label"><Play size={12} fill="currentColor" /> Reference guide</span></div><div className="instruction"><div><strong>{playing ? 'Reference is playing' : 'Watch the movement'}</strong><p>Use the reference guide, then perform the same sign with your hands and upper body visible.</p></div><button className="text-button" aria-label={playing ? 'Pause reference' : 'Play reference'} aria-pressed={playing} onClick={() => setPlaying(!playing)}>{playing ? <span className="pause-icon">||</span> : <Play size={17} fill="currentColor" />}</button></div><button className="primary-button" onClick={onStart}>Try it yourself <ArrowRight size={18} /></button><button className="self-test-button" onClick={onSelfTest}>Run known-good 100% test</button>{selfTest && <p className="self-test-result">System self-test: {selfTest.score}% {selfTest.score === 100 ? 'passed' : 'needs investigation'}.</p>}</>;
+  return <div className="reference-stage">{!animationReady && <div className={`reference-hand ${sign.color} ${playing ? 'playing' : ''}`}><Hand size={92} strokeWidth={1.15} /></div>}<div className="reference-ring ring-one" /><div className="reference-ring ring-two" /><ReferenceCanvas sign={sign} playing={playing} speed={speed} onReady={setAnimationReady} /><span className="reference-label"><Play size={12} fill="currentColor" /> Reference guide</span></div>;
+}
+
+function ReferenceCard({ sign, speed, onSpeedChange, onStart, onSelfTest, selfTest }) {
+  const [playing, setPlaying] = useState(false);
+  return <><ReferenceStage sign={sign} playing={playing} speed={speed} /><div className="instruction"><div><strong>{playing ? 'Reference is playing' : 'Watch the movement'}</strong><p>Use the reference guide, then perform the same sign with your hands and upper body visible.</p></div><div className="instruction-controls"><SpeedButton speed={speed} onChange={onSpeedChange} /><button className="text-button" aria-label={playing ? 'Pause reference' : 'Play reference'} aria-pressed={playing} onClick={() => setPlaying(!playing)}>{playing ? <span className="pause-icon">||</span> : <Play size={17} fill="currentColor" />}</button></div></div><button className="primary-button" onClick={onStart}>Try it yourself <ArrowRight size={18} /></button><button className="self-test-button" onClick={onSelfTest}>Run known-good 100% test</button>{selfTest && <p className="self-test-result">System self-test: {selfTest.score}% {selfTest.score === 100 ? 'passed' : 'needs investigation'}.</p>}</>;
+}
+
+// A practice session: reference on the left, the camera (or your attempt replay after scoring) on the right,
+// and the score and feedback underneath, so everything is visible at the same time
+function SessionView({ sign, stage, speed, onSpeedChange, cameraStream, cameraError, onEnableCamera, onAnalyse, score, analysis, analysisError, attemptFrames, savedAttemptId, discardStatus, onDiscard, onRetry, onNext, onEnd, onHelp }) {
+  // One play button drives both the reference and the attempt replay, so they can be watched side by side
+  const [playing, setPlaying] = useState(true);
+  return <section className="practice-panel session-panel" aria-live="polite">
+    <div className="panel-header"><div><p className="eyebrow">Practice session</p><h2>{sign.name}</h2></div><div className="session-tools"><span className="difficulty">{sign.level}</span><button className="small-button" onClick={onHelp}><CircleHelp size={14} /> Replay instructions</button><button className="small-button" onClick={onEnd}><ArrowLeft size={14} /> Back to signs</button></div></div>
+    <div className="session-grid">
+      <div className="session-pane">
+        <p className="pane-label">Reference</p>
+        <ReferenceStage key={sign.id} sign={sign} playing={playing} speed={speed} />
+        <div className="pane-controls"><button className="small-button" onClick={() => setPlaying(!playing)}>{playing ? <><Pause size={14} /> Pause</> : <><Play size={14} /> Play</>}{stage === 'feedback' ? ' both' : ''}</button><SpeedButton speed={speed} onChange={onSpeedChange} /></div>
+      </div>
+      <div className="session-pane">
+        <p className="pane-label">{stage === 'feedback' ? 'Your attempt' : 'Your camera'}</p>
+        {stage === 'explain' && <CameraExplain onEnable={onEnableCamera} />}
+        {stage === 'camera' && <CameraCard stream={cameraStream} cameraError={cameraError} onEnable={onEnableCamera} onAnalyse={onAnalyse} />}
+        {stage === 'feedback' && <AttemptReplay frames={attemptFrames} playing={playing} speed={speed} />}
+        {stage === 'analysis-error' && <AnalysisError message={analysisError} onRetry={onRetry} />}
+      </div>
+    </div>
+    {stage === 'feedback' && <FeedbackCard score={score} analysis={analysis} onRetry={onRetry} onNext={onNext} savedAttemptId={savedAttemptId} discardStatus={discardStatus} onDiscard={onDiscard} />}
+  </section>;
+}
+
+// Explains why the camera is needed before the browser asks for permission
+function CameraExplain({ onEnable }) {
+  return <><div className="explain-stage"><Video size={30} /><h3>Before your camera turns on</h3><ul><li>SignCheck uses your camera to follow your hands and upper body while you sign.</li><li>The video stays on this device. Only hand and body points are sent to score your attempt, and no video is saved.</li><li>Your browser will ask for permission next. The camera turns off when scoring starts or when you go back to the signs.</li></ul></div><div className="capture-guidance">{CAPTURE_TIPS.map((tip) => <span key={tip}>{tip}</span>)}</div><button className="primary-button camera-explain-button" onClick={onEnable}><Video size={17} /> Enable camera</button></>;
+}
+
+// Replays the learner's last attempt as a skeleton, from the points captured in the browser (no video)
+function AttemptReplay({ frames, playing, speed }) {
+  const drawable = frames?.length && landmarkBounds(frames);
+  return <><div className="reference-stage attempt-stage">{drawable ? <LandmarkCanvas frames={frames} playing={playing} speed={speed} className="reference-canvas" label="Replay of your attempt" /> : <p className="attempt-empty">There is nothing to replay for this attempt.</p>}<span className="reference-label">Your attempt</span></div><p className="pane-note">Replayed from the hand and body points of your attempt. No video is kept.</p></>;
 }
 
 function CameraCard({ stream, cameraError, onEnable, onAnalyse }) {
   const videoRef = useRef(null);
-  const sequenceRef = useRef([]);
-  // True only during the 3-second attempt window
+  // Frames from the 3-second attempt window only
+  const attemptRef = useRef([]);
+  // The last few frames before an attempt, just to show tracking is working
+  const previewRef = useRef([]);
+  // True only while the attempt window is running and not paused
   const recordingRef = useRef(false);
+  // The countdown or recording in progress: { name, remaining (ms), last (time) }, or null when idle
+  const phaseRef = useRef(null);
+  const pausedRef = useRef(false);
+  const timerRef = useRef(null);
   const [landmarkStatus, setLandmarkStatus] = useState('Loading hand and pose models...');
   const [landmarkCount, setLandmarkCount] = useState(0);
   const [captureState, setCaptureState] = useState('ready');
+  const [paused, setPaused] = useState(false);
   const [countdown, setCountdown] = useState(null);
   const [captureProgress, setCaptureProgress] = useState(0);
-  const captureTimerRef = useRef(null);
-  const progressTimerRef = useRef(null);
 
   useEffect(() => {
     if (!stream || !videoRef.current) return undefined;
@@ -375,6 +474,12 @@ function CameraCard({ stream, cameraError, onEnable, onAnalyse }) {
     const loadAndDetect = async () => {
       try {
         ({ handLandmarker, poseLandmarker } = await createLandmarkers());
+        // If the camera was closed while the models were loading, free them straight away
+        if (!active) {
+          handLandmarker.close();
+          poseLandmarker.close();
+          return;
+        }
         setLandmarkStatus('Landmark tracking active');
         const detect = () => {
           if (!active) return;
@@ -382,17 +487,19 @@ function CameraCard({ stream, cameraError, onEnable, onAnalyse }) {
             const timestamp = performance.now();
             const hands = handLandmarker.detectForVideo(video, timestamp);
             const pose = poseLandmarker.detectForVideo(video, timestamp);
-            const frame = normalizeLiveFrame(hands, pose, sequenceRef.current.length);
+            const recording = recordingRef.current;
+            const frame = normalizeLiveFrame(hands, pose, recording ? attemptRef.current.length : previewRef.current.length);
             const validPoints = [...frame.left_handMask, ...frame.right_handMask, ...frame.poseMask].filter(Boolean).length;
             if (validPoints > 0) {
-              // During the attempt keep every frame, so the whole sign is scored.
-              // Before that, only keep the last 48 frames, which is enough to show tracking is working.
-              if (recordingRef.current) {
-                if (sequenceRef.current.length < MAX_ATTEMPT_FRAMES) sequenceRef.current.push(frame);
-              } else {
-                sequenceRef.current = [...sequenceRef.current.slice(-47), frame];
+              if (recording) {
+                // During the attempt keep every frame, so the whole sign is scored
+                if (attemptRef.current.length < MAX_ATTEMPT_FRAMES) attemptRef.current.push(frame);
+                setLandmarkCount(attemptRef.current.length);
+              } else if (!phaseRef.current) {
+                // Before an attempt, only keep the last 48 frames, which is enough to show tracking is working
+                previewRef.current = [...previewRef.current.slice(-47), frame];
+                setLandmarkCount(previewRef.current.length);
               }
-              setLandmarkCount(sequenceRef.current.length);
             }
           }
           animationFrame = requestAnimationFrame(detect);
@@ -404,47 +511,101 @@ function CameraCard({ stream, cameraError, onEnable, onAnalyse }) {
       }
     };
     loadAndDetect();
-    return () => { active = false; recordingRef.current = false; cancelAnimationFrame(animationFrame); clearTimeout(captureTimerRef.current); clearInterval(progressTimerRef.current); handLandmarker?.close(); poseLandmarker?.close(); };
+    return () => { active = false; recordingRef.current = false; phaseRef.current = null; cancelAnimationFrame(animationFrame); clearInterval(timerRef.current); handLandmarker?.close(); poseLandmarker?.close(); };
   }, [stream]);
 
   const finishCapture = () => {
+    clearInterval(timerRef.current);
     recordingRef.current = false;
-    const frames = sequenceRef.current;
-    clearInterval(progressTimerRef.current);
+    phaseRef.current = null;
+    const frames = attemptRef.current;
     setCaptureProgress(100);
     setCaptureState('analysing');
+    // The camera switches off as soon as scoring starts
     stream?.getTracks().forEach((track) => track.stop());
-    // Count the frames actually recorded, rather than a count saved before the attempt started
     onAnalyse({ landmarkCount: frames.length, sequence: { frameCount: frames.length, frames } });
   };
+
+  // One timer runs both the countdown and the recording. While paused it simply stops counting down.
+  const tick = () => {
+    const phase = phaseRef.current;
+    if (!phase) return;
+    const now = performance.now();
+    const elapsed = now - phase.last;
+    phase.last = now;
+    if (pausedRef.current) return;
+    phase.remaining -= elapsed;
+    if (phase.name === 'countdown') {
+      if (phase.remaining > 0) {
+        setCountdown(Math.ceil(phase.remaining / 700));
+        return;
+      }
+      // Countdown over: start the attempt window with an empty list, so only these frames are scored
+      setCountdown(null);
+      setCaptureState('capturing');
+      setCaptureProgress(0);
+      attemptRef.current = [];
+      recordingRef.current = true;
+      setLandmarkCount(0);
+      phaseRef.current = { name: 'capturing', remaining: CAPTURE_DURATION_MS, last: now };
+      return;
+    }
+    setCaptureProgress(Math.min(100, ((CAPTURE_DURATION_MS - phase.remaining) / CAPTURE_DURATION_MS) * 100));
+    if (phase.remaining <= 0) finishCapture();
+  };
+
   const startCapture = () => {
     if (captureState !== 'ready' || landmarkCount < 8) return;
-    sequenceRef.current = [];
-    setLandmarkCount(0);
+    pausedRef.current = false;
+    setPaused(false);
     setCaptureState('countdown');
-    let value = 3;
-    setCountdown(value);
-    const tick = () => {
-      value -= 1;
-      if (value > 0) { setCountdown(value); captureTimerRef.current = setTimeout(tick, 700); }
-      else {
-        setCountdown(null);
-        setCaptureState('capturing');
-        setCaptureProgress(0);
-        // Start the attempt with an empty list, so only frames from the 3-second window are scored
-        sequenceRef.current = [];
-        recordingRef.current = true;
-        setLandmarkCount(0);
-        const startedAt = Date.now();
-        progressTimerRef.current = setInterval(() => setCaptureProgress(Math.min(100, ((Date.now() - startedAt) / CAPTURE_DURATION_MS) * 100)), 100);
-        captureTimerRef.current = setTimeout(finishCapture, CAPTURE_DURATION_MS);
-      }
-    };
-    captureTimerRef.current = setTimeout(tick, 700);
+    setCountdown(3);
+    phaseRef.current = { name: 'countdown', remaining: COUNTDOWN_MS, last: performance.now() };
+    timerRef.current = setInterval(tick, 100);
   };
-  return <><div className="camera-stage">{stream ? <><video ref={videoRef} autoPlay muted playsInline className="camera-video" /><div className="landmark-status">{landmarkStatus} · {landmarkCount} frames</div>{countdown && <div className="countdown-overlay"><span>{countdown}</span><small>Get ready</small></div>}{captureState === 'capturing' && <div className="capture-overlay"><span className="capture-dot" /><span>Attempt window · {Math.max(0, (CAPTURE_DURATION_MS / 1000) - Math.ceil((captureProgress / 100) * (CAPTURE_DURATION_MS / 1000)))}s left</span><span className="capture-progress"><span style={{ width: `${captureProgress}%` }} /></span></div>}</> : <><Video className="camera-icon" size={34} /><p>{cameraError || 'Camera preview'}</p><span>{cameraError ? 'Your camera is required for practice.' : 'Camera access starts when you choose to enable it.'}</span></>}<div className="camera-status"><span className={`status-dot ${stream ? '' : 'off'}`} /> {stream ? 'Camera ready' : 'Camera not connected'}</div></div><div className="capture-guidance"><span>Frame: head to waist</span><span>Distance: about 1 metre</span><span>Face and hands visible</span><span>Natural sign speed</span></div><div className="instruction"><div><strong>{captureState === 'capturing' ? 'Perform once, then hold' : 'Ready when you are'}</strong><p>{captureState === 'capturing' ? 'Perform the sign at your natural speed, then hold the final position briefly.' : 'Position yourself about 1 metre from the camera. Perform the sign naturally, then hold the final position briefly.'}</p></div><LockKeyhole size={18} className="muted-icon" /></div>{!stream && <button className="secondary-button camera-button" onClick={onEnable}><Video size={17} /> Enable camera</button>}{stream && <button className="primary-button" onClick={startCapture} disabled={captureState !== 'ready' || landmarkCount < 8}>{captureState === 'countdown' ? 'Get ready...' : captureState === 'capturing' ? 'Recording...' : 'Start timed attempt'} <Sparkles size={18} /></button>}</>;
+
+  // Pause freezes the timer and stops collecting frames; Resume carries on from the same point
+  const togglePause = () => {
+    const next = !pausedRef.current;
+    pausedRef.current = next;
+    setPaused(next);
+    if (phaseRef.current?.name === 'capturing') recordingRef.current = !next;
+  };
+
+  // Stop cancels the attempt: nothing is scored or saved, and the camera stays on for another go
+  const stopCapture = () => {
+    clearInterval(timerRef.current);
+    phaseRef.current = null;
+    recordingRef.current = false;
+    pausedRef.current = false;
+    attemptRef.current = [];
+    previewRef.current = [];
+    setPaused(false);
+    setCountdown(null);
+    setCaptureProgress(0);
+    setLandmarkCount(0);
+    setCaptureState('ready');
+  };
+
+  const inAttempt = captureState === 'countdown' || captureState === 'capturing';
+  const secondsLeft = Math.max(0, (CAPTURE_DURATION_MS / 1000) - Math.ceil((captureProgress / 100) * (CAPTURE_DURATION_MS / 1000)));
+  return <><div className="camera-stage">{stream ? <><video ref={videoRef} autoPlay muted playsInline className="camera-video" /><div className="landmark-status">{landmarkStatus} · {landmarkCount} frames</div>{countdown && <div className="countdown-overlay"><span>{countdown}</span><small>{paused ? 'Paused' : 'Get ready'}</small></div>}{captureState === 'capturing' && <div className="capture-overlay"><span className="capture-dot" /><span>{paused ? 'Paused' : `Attempt window · ${secondsLeft}s left`}</span><span className="capture-progress"><span style={{ width: `${captureProgress}%` }} /></span></div>}{paused && captureState === 'capturing' && <div className="paused-overlay">Paused</div>}</> : <><Video className="camera-icon" size={34} /><p>{cameraError || 'Camera preview'}</p><span>{cameraError ? 'Your camera is required for practice.' : 'Camera access starts when you choose to enable it.'}</span></>}<div className="camera-status"><span className={`status-dot ${stream ? '' : 'off'}`} /> {stream ? 'Camera ready' : 'Camera not connected'}</div></div><div className="capture-guidance">{CAPTURE_TIPS.map((tip) => <span key={tip}>{tip}</span>)}</div><div className="instruction"><div><strong>{paused ? 'Paused' : captureState === 'capturing' ? 'Perform once, then hold' : 'Ready when you are'}</strong><p>{paused ? 'Press Resume to carry on with this attempt, or Stop to cancel it. Nothing is saved unless the attempt finishes.' : captureState === 'capturing' ? 'Perform the sign at your natural speed, then hold the final position briefly.' : 'Position yourself about 1 metre from the camera. Perform the sign naturally, then hold the final position briefly.'}</p></div><LockKeyhole size={18} className="muted-icon" /></div>{!stream && <button className="secondary-button camera-button" onClick={onEnable}><Video size={17} /> Enable camera</button>}{stream && !inAttempt && <button className="primary-button" onClick={startCapture} disabled={captureState !== 'ready' || landmarkCount < 8}>{captureState === 'analysing' ? 'Analysing...' : 'Start timed attempt'} <Sparkles size={18} /></button>}{stream && inAttempt && <div className="button-row"><button className="secondary-button" onClick={togglePause}>{paused ? <><Play size={16} /> Resume</> : <><Pause size={16} /> Pause</>}</button><button className="secondary-button" onClick={stopCapture}><Square size={15} /> Stop</button></div>}</>;
 }
-function FeedbackCard({ score, analysis, onRetry, onNext }) { const feedback = analysis?.feedback || {}; const note = analysis?.demo ? 'Proof-of-concept comparison using processed Kaggle landmark samples.' : 'Live MediaPipe landmarks compared with the selected sign reference.'; const windowNote = analysis?.attemptActiveFrameCount ? `Active signing interval scored: ${analysis.attemptActiveFrameCount} frames.` : ''; return <><div className="score-stage"><div className="score-ring"><span>{score}</span><small>/100</small></div><div><p className="eyebrow">Your accuracy</p><h3>{score >= 80 ? 'Nice work!' : 'Keep practising'}</h3><p className="score-summary">{windowNote || 'Landmark distance comparison complete.'}</p></div></div><div className="feedback-list"><div className="feedback-item good"><span><Check size={16} /></span><div><strong>Hand position · {analysis?.handScore ?? score}%</strong><p>{feedback.handShape || 'Hand comparison complete.'}</p></div></div><div className="feedback-item improve"><span><ArrowRight size={16} /></span><div><strong>Movement · {analysis?.movementScore ?? score}%</strong><p>{feedback.movement || 'Movement comparison complete.'}</p></div></div></div><p className="demo-note">{note}</p><div className="button-row"><button className="secondary-button" onClick={onRetry}><RotateCcw size={17} /> Try again</button><button className="primary-button" onClick={onNext}>Next sign <ArrowRight size={18} /></button></div></>; }
+
+function FeedbackCard({ score, analysis, onRetry, onNext, savedAttemptId, discardStatus, onDiscard }) {
+  const feedback = analysis?.feedback || {};
+  const windowNote = analysis?.attemptActiveFrameCount ? `Active signing interval scored: ${analysis.attemptActiveFrameCount} frames.` : '';
+  const hasConfidence = Number.isFinite(analysis?.confidence);
+  return <div className="session-feedback">
+    <div className="score-stage"><div className="score-ring"><span>{score}</span><small>/100</small></div><div><p className="eyebrow">Your accuracy</p><h3>{score >= 80 ? 'Nice work!' : 'Keep practising'}</h3><p className="score-summary">{windowNote || 'Landmark distance comparison complete.'}</p>{hasConfidence && <p className="confidence-pill">Confidence {analysis.confidence}%</p>}</div></div>
+    <div className="feedback-list"><div className="feedback-item good"><span><Check size={16} /></span><div><strong>Hand position · {analysis?.handScore ?? score}%</strong><p>{feedback.handShape || 'Hand comparison complete.'}</p></div></div><div className="feedback-item improve"><span><ArrowRight size={16} /></span><div><strong>Movement · {analysis?.movementScore ?? score}%</strong><p>{feedback.movement || 'Movement comparison complete.'}</p></div></div></div>
+    {/* Tracking problems the scoring noticed, such as missing hand points */}
+    {feedback.quality && <p className="quality-note">{feedback.quality}</p>}
+    <p className="demo-note">Live hand and body points compared with the reference for this sign.{hasConfidence && ` Confidence shows how sure SignCheck is about this score: it combines how clearly your hands were tracked (${analysis.trackingConfidence}%) and how much of them could be compared (${analysis.comparisonConfidence}%).`}</p>
+    <div className="button-row"><button className="secondary-button" onClick={onRetry}><RotateCcw size={17} /> Try again</button><button className="primary-button" onClick={onNext}>Next sign <ArrowRight size={18} /></button></div>
+    {savedAttemptId && (discardStatus === 'discarded' ? <p className="self-test-result">Attempt discarded. It won't count in your progress.</p> : <button className="self-test-button" onClick={onDiscard} disabled={discardStatus === 'discarding'}>{discardStatus === 'discarding' ? 'Discarding...' : discardStatus === 'failed' ? 'Could not discard the attempt. Try again' : 'Discard this attempt'}</button>)}
+  </div>;
+}
 function AnalysisError({ message, onRetry }) { return <><div className="error-stage"><CircleHelp size={32} /><h3>Unable to analyse this sign</h3><p>{message}</p></div><button className="primary-button" onClick={onRetry}>Try again <RotateCcw size={17} /></button></>; }
 
 export default App;

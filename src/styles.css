@@ -102,3 +102,25 @@ button.profile { width: 100%; border: 0; border-top: 1px solid var(--line); back
 .forgot-link { border: 0; background: transparent; color: var(--green); font-size: 11px; font-weight: 700; padding: 0; margin-top: 8px; }
 .account-panel { max-width: 700px; padding: 22px; }
 .auth-input input:disabled { color: #8a948e; cursor: not-allowed; }
+/* Practice session: reference and camera side by side, score and feedback underneath */
+.session-panel { width: 100%; }
+.session-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.session-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; }
+.session-pane { min-width: 0; }
+.pane-label { margin: 0 0 8px; font-size: 10px; font-weight: 700; letter-spacing: 1.3px; text-transform: uppercase; color: #8c9791; }
+.pane-controls { display: flex; align-items: center; gap: 8px; padding: 12px 0; }
+.pane-note { margin: 8px 0 0; color: #8a928e; font-size: 10px; line-height: 1.5; }
+.speed-button { border: 1px solid var(--line); background: #fff; color: #577066; border-radius: 7px; font-size: 11px; font-weight: 700; padding: 7px 10px; min-width: 44px; }
+.instruction-controls { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.explain-stage { min-height: 310px; border-radius: 11px; background: #eef6f0; color: var(--green); display: flex; flex-direction: column; justify-content: center; padding: 26px 28px; }
+.explain-stage h3 { font-size: 19px; margin: 12px 0 10px; color: var(--ink); }
+.explain-stage ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; color: #5c6f66; font-size: 11px; line-height: 1.55; }
+.camera-explain-button { margin-top: 14px; }
+.attempt-stage { background: linear-gradient(145deg, #e3edf7, #f1ece2); }
+.attempt-empty { color: #63726b; font-size: 11px; z-index: 1; }
+.paused-overlay { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: #14252166; color: #fff; font-family: 'Space Grotesk'; font-size: 30px; letter-spacing: -.5px; }
+.session-feedback { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 18px; }
+.session-feedback .score-stage { min-height: 190px; }
+.confidence-pill { display: inline-block; margin: 10px 0 0; font-size: 11px; font-weight: 700; color: var(--green); background: var(--mint); border-radius: 20px; padding: 5px 10px; }
+.quality-note { margin: 0 0 12px; color: #936d26; background: #fff4df; border-radius: 8px; padding: 9px 11px; font-size: 10px; line-height: 1.5; }
+@media (max-width: 900px) { .session-grid { grid-template-columns: 1fr; } }

@@ -9,11 +9,25 @@ const ARM_CONNECTIONS = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16]];
 const ARM_POINTS = [11, 12, 13, 14, 15, 16];
 const HAND_CONNECTIONS = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [0, 9], [9, 10], [10, 11], [11, 12], [0, 13], [13, 14], [14, 15], [15, 16], [0, 17], [17, 18], [18, 19], [19, 20]];
 
+const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const POSE_MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+
+// Tries the graphics card first (fastest). Some browsers or computers can't use it for this,
+// so if that fails the same model is loaded on the processor instead.
+async function createWithFallback(Task, vision, options) {
+  try {
+    return await Task.createFromOptions(vision, { ...options, baseOptions: { ...options.baseOptions, delegate: 'GPU' } });
+  } catch (error) {
+    console.warn('Graphics card tracking unavailable, using the processor instead:', error);
+    return Task.createFromOptions(vision, { ...options, baseOptions: { ...options.baseOptions, delegate: 'CPU' } });
+  }
+}
+
 // Loads the hand and body tracking models (downloaded from Google the first time)
 export async function createLandmarkers() {
   const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.1.0/wasm');
-  const handLandmarker = await HandLandmarker.createFromOptions(vision, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2 });
-  const poseLandmarker = await PoseLandmarker.createFromOptions(vision, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate: 'GPU' }, runningMode: 'VIDEO' });
+  const handLandmarker = await createWithFallback(HandLandmarker, vision, { baseOptions: { modelAssetPath: HAND_MODEL }, runningMode: 'VIDEO', numHands: 2 });
+  const poseLandmarker = await createWithFallback(PoseLandmarker, vision, { baseOptions: { modelAssetPath: POSE_MODEL }, runningMode: 'VIDEO' });
   return { handLandmarker, poseLandmarker };
 }
 
@@ -26,10 +40,14 @@ function toPoint(landmark) { return landmark ? [landmark.x, landmark.y, landmark
 // from the left shoulder and divided by shoulder width, with a true/false mask for which points were found
 export function normalizeLiveFrame(handResult, poseResult, frame) {
   const hands = { left_hand: Array(21).fill(null), right_hand: Array(21).fill(null) };
+  // How sure the hand model was about each hand it found (0 to 1), used for the confidence value
+  const detection = { left_hand: null, right_hand: null };
   (handResult.landmarks || []).forEach((landmarks, index) => {
-    const label = handResult.handedness?.[index]?.[0]?.categoryName?.toLowerCase() || '';
+    const category = handResult.handedness?.[index]?.[0];
+    const label = category?.categoryName?.toLowerCase() || '';
     const type = label.includes('left') ? 'left_hand' : 'right_hand';
     hands[type] = landmarks.map(toPoint);
+    detection[type] = Number.isFinite(category?.score) ? Number(category.score.toFixed(3)) : null;
   });
   const pose = (poseResult.landmarks?.[0] || []).map(toPoint);
   while (pose.length < 33) pose.push(null);
@@ -37,7 +55,7 @@ export function normalizeLiveFrame(handResult, poseResult, frame) {
   const otherShoulder = pose[12];
   const scale = origin && otherShoulder ? Math.hypot(...origin.map((value, index) => value - otherShoulder[index])) || 1 : 1;
   const normalize = (point) => point && origin ? point.map((value, index) => Number(((value - origin[index]) / scale).toFixed(6))) : point;
-  const frameData = { frame, left_hand: hands.left_hand.map(normalize), right_hand: hands.right_hand.map(normalize), pose: pose.map(normalize), normalizationValid: Boolean(origin && otherShoulder) };
+  const frameData = { frame, left_hand: hands.left_hand.map(normalize), right_hand: hands.right_hand.map(normalize), pose: pose.map(normalize), normalizationValid: Boolean(origin && otherShoulder), detection };
   ['left_hand', 'right_hand', 'pose'].forEach((type) => { frameData[`${type}Mask`] = frameData[type].map(Boolean); });
   return frameData;
 }
@@ -94,12 +112,15 @@ function drawLandmarkFrame(context, frame, bounds, ratio) {
   drawPoints('right_hand', '#b77d36', HAND_CONNECTIONS);
 }
 
-// Draws a recording as a moving skeleton (arms and hands) that loops while `playing` is true
-export function LandmarkCanvas({ frames, playing, className, label }) {
+// Draws a recording as a moving skeleton (arms and hands) that loops while `playing` is true.
+// `speed` is 1 for normal speed or 0.5 for half speed.
+export function LandmarkCanvas({ frames, playing, speed = 1, className, label }) {
   const canvasRef = useRef(null);
-  // The drawing loop reads this ref, so play/pause works without restarting the animation
+  // The drawing loop reads these refs, so play/pause and speed changes work without restarting the animation
   const playingRef = useRef(playing);
+  const speedRef = useRef(speed);
   useEffect(() => { playingRef.current = playing; }, [playing]);
+  useEffect(() => { speedRef.current = speed; }, [speed]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -121,11 +142,13 @@ export function LandmarkCanvas({ frames, playing, className, label }) {
       const width = Math.round(canvas.clientWidth * ratio);
       const height = Math.round(canvas.clientHeight * ratio);
       if (width && height && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
-      // While playing, step forward at the reference frame rate and loop; while paused, hold the current frame
+      // While playing, step forward at the reference frame rate (times the chosen speed) and loop;
+      // while paused, hold the current frame
       if (playingRef.current) {
+        const frameMs = 1000 / (REFERENCE_FPS * speedRef.current);
         if (lastStep === null) lastStep = time;
-        const steps = Math.floor((time - lastStep) / (1000 / REFERENCE_FPS));
-        if (steps > 0) { frameIndex = (frameIndex + steps) % shown.length; lastStep += steps * (1000 / REFERENCE_FPS); }
+        const steps = Math.floor((time - lastStep) / frameMs);
+        if (steps > 0) { frameIndex = (frameIndex + steps) % shown.length; lastStep += steps * frameMs; }
       } else {
         lastStep = null;
       }
