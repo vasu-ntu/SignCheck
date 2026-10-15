@@ -18,6 +18,8 @@ data/signcheck.db-*
 data/backups/
 # Reference videos uploaded on the admin page (the README asks for videos to stay out of Git)
 data/media/
+# The local email outbox contains secret password reset links
+data/outbox.log
 *.parquet
 *.zip
 *.mp4

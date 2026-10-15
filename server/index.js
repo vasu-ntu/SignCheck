@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { dataDirectory } from './storage.js';
 import { createSign, deleteUploadedReference, findSign, findUploadedReference, initDatabase, insertAttempt, listAllSigns, listAttemptsForUser, listSigns, saveUploadedReference, setSignRemoved, setUploadedReferenceVideo, signExists, updateSign, uploadedReferenceSummaries, usageAnalytics } from './db.js';
-import { checkSignup, clearedSessionCookie, createSession, createUser, deleteSession, ensureAdminAccount, publicUser, readSessionToken, sessionCookie, userForToken, verifyLogin } from './auth.js';
+import { changePassword, checkSignup, clearedSessionCookie, createSession, createUser, deleteSession, ensureAdminAccount, publicUser, readSessionToken, requestPasswordReset, resetPassword, sessionCookie, updateProfile, userForToken, verifyLogin } from './auth.js';
 
 const port = Number(process.env.PORT || 3001);
 const processedPath = path.resolve(process.env.SIGNCHECK_PROCESSED || path.join(dataDirectory, 'processed/starter.jsonl'));
@@ -252,8 +252,8 @@ const server = createServer(async (request, response) => {
     if (request.method === 'POST' && pathname === '/api/auth/signup') {
       const details = checkSignup(await readBody(request));
       if (details.error) return sendJson(response, 400, { error: details.error });
-      const user = await createUser(details);
-      if (!user) return sendJson(response, 409, { error: 'That username is already taken.' });
+      const { user, error } = await createUser(details);
+      if (error) return sendJson(response, 409, { error });
       // Sign the new user straight in
       const token = await createSession(user.id);
       return sendJson(response, 201, { user: publicUser(user) }, { 'Set-Cookie': sessionCookie(token) });
@@ -270,6 +270,17 @@ const server = createServer(async (request, response) => {
       await deleteSession(readSessionToken(request));
       return sendJson(response, 200, { signedOut: true }, { 'Set-Cookie': clearedSessionCookie() });
     }
+    if (request.method === 'POST' && pathname === '/api/auth/forgot') {
+      const body = await readBody(request);
+      await requestPasswordReset(body.identifier);
+      // Always the same reply, whether or not an account matched
+      return sendJson(response, 200, { sent: true });
+    }
+    if (request.method === 'POST' && pathname === '/api/auth/reset') {
+      const result = await resetPassword(await readBody(request));
+      if (result.error) return sendJson(response, 400, { error: result.error });
+      return sendJson(response, 200, { reset: true });
+    }
 
     // Everything below needs a signed-in user
     const user = await userForToken(readSessionToken(request));
@@ -282,6 +293,17 @@ const server = createServer(async (request, response) => {
     }
 
     if (request.method === 'GET' && pathname === '/api/auth/me') return sendJson(response, 200, { user });
+    // Edit profile: users can only ever change their own account (the id comes from the session)
+    if (request.method === 'POST' && pathname === '/api/account/profile') {
+      const result = updateProfile(user.id, await readBody(request));
+      if (result.error) return sendJson(response, 400, { error: result.error });
+      return sendJson(response, 200, { user: result.user });
+    }
+    if (request.method === 'POST' && pathname === '/api/account/password') {
+      const result = await changePassword(user.id, await readBody(request), readSessionToken(request));
+      if (result.error) return sendJson(response, 400, { error: result.error });
+      return sendJson(response, 200, { changed: true });
+    }
     if (request.method === 'GET' && pathname === '/api/signs') return sendJson(response, 200, { signs: listSigns() });
     if (request.method === 'GET' && pathname === '/api/attempts') {
       // Each user only ever gets their own attempts back

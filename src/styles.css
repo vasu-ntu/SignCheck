@@ -98,3 +98,7 @@ button.profile { width: 100%; border: 0; border-top: 1px solid var(--line); back
 .check-list li span { flex: 1; }
 .check-list li small { color: inherit; opacity: .8; }
 @media (max-width: 720px) { .admin-form, .reference-preview { grid-template-columns: 1fr; } }
+/* Account pages: "Forgot password?" link, Edit profile panels and the read-only username box */
+.forgot-link { border: 0; background: transparent; color: var(--green); font-size: 11px; font-weight: 700; padding: 0; margin-top: 8px; }
+.account-panel { max-width: 700px; padding: 22px; }
+.auth-input input:disabled { color: #8a948e; cursor: not-allowed; }

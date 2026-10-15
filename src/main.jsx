@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
-import { ArrowRight, Check, ChevronDown, CircleHelp, Eye, EyeOff, Flame, Gauge, Hand, LockKeyhole, LogOut, Play, RotateCcw, ShieldCheck, Sparkles, Target, Video, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, CircleHelp, Eye, EyeOff, Flame, Gauge, Hand, LockKeyhole, LogOut, Play, RotateCcw, ShieldCheck, Sparkles, Target, UserRound, Video, X } from 'lucide-react';
 import { api } from './api.js';
 import { LandmarkCanvas, createLandmarkers, landmarkBounds, normalizeLiveFrame } from './landmarks.jsx';
 import { AdminView } from './admin.jsx';
+import { ForgotPasswordPage, ProfileView, ResetPasswordPage, emailProblem, passwordProblem } from './account.jsx';
 import './styles.css';
 
 const CAPTURE_DURATION_MS = 3000;
@@ -20,10 +21,11 @@ const fallbackSigns = [
 ];
 
 // The same rules the server checks, so people see problems before the form is sent
-function signupProblem({ name, username, password, confirmPassword }) {
+function signupProblem({ name, username, email, password, confirmPassword }) {
   if (!name.trim() || name.trim().length > 40) return 'Enter your name (up to 40 characters).';
   if (!/^[a-z0-9]{3,20}$/i.test(username.trim())) return 'Usernames must be 3–20 letters or numbers.';
-  if (password.length < 8 || password.length > 128 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) return 'Use 8–128 characters with at least one letter and one number.';
+  if (emailProblem(email)) return emailProblem(email);
+  if (passwordProblem(password)) return passwordProblem(password);
   if (password !== confirmPassword) return 'The two passwords do not match.';
   return '';
 }
@@ -67,7 +69,10 @@ function Root() {
       <Route path="/login" element={user ? <SignedInRedirect /> : <AuthPage key="login" mode="login" onSignedIn={setUser} />} />
       <Route path="/signup" element={user ? <SignedInRedirect /> : <AuthPage key="signup" mode="signup" onSignedIn={setUser} />} />
       {/* Every other page needs a signed-in user */}
-      <Route path="*" element={user ? <App user={user} onSignedOut={() => setUser(null)} /> : <RedirectToLogin />} />
+      {/* Password reset pages work whether or not someone is signed in */}
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage onPasswordReset={() => setUser(null)} />} />
+      <Route path="*" element={user ? <App user={user} onSignedOut={() => setUser(null)} onUserChanged={setUser} /> : <RedirectToLogin />} />
     </Routes>
   </BrowserRouter>;
 }
@@ -83,7 +88,7 @@ function SignedInRedirect() {
   return <Navigate to={location.state?.from || '/practice'} replace />;
 }
 
-function App({ user, onSignedOut }) {
+function App({ user, onSignedOut, onUserChanged }) {
   const navigate = useNavigate();
   const location = useLocation();
   const practiceMatch = useMatch('/practice/:signId');
@@ -103,7 +108,7 @@ function App({ user, onSignedOut }) {
   const profileAreaRef = useRef(null);
 
   // Which page to show comes from the address bar, so refreshing keeps you on the same page
-  const view = location.pathname.startsWith('/progress') ? 'progress' : location.pathname.startsWith('/library') ? 'library' : location.pathname.startsWith('/admin') ? 'admin' : 'practice';
+  const view = location.pathname.startsWith('/progress') ? 'progress' : location.pathname.startsWith('/library') ? 'library' : location.pathname.startsWith('/admin') ? 'admin' : location.pathname.startsWith('/profile') ? 'profile' : 'practice';
   const isAdmin = user.role === 'admin';
   // The chosen sign is in the address too (/practice/hello). Outside Practice, remember the last one picked.
   const signId = practiceMatch?.params.signId;
@@ -215,7 +220,7 @@ function App({ user, onSignedOut }) {
         <button className="streak-card" onClick={() => navigate('/progress')}><div className="streak-icon"><Flame size={20} /></div><div><strong>{streak} day streak</strong><span>{streak > 0 ? 'Keep it going!' : 'Practise today to start one'}</span></div><ArrowRight size={16} /></button>
         <a className="nav-item quiet" href="#help" onClick={(event) => { event.preventDefault(); setHelpOpen(true); }}><CircleHelp size={18} /> How it works</a>
         <div className="profile-area" ref={profileAreaRef}>
-          {menuOpen && <div className="profile-menu" role="menu"><button role="menuitem" onClick={signOut}><LogOut size={16} /> Log out</button></div>}
+          {menuOpen && <div className="profile-menu" role="menu"><button role="menuitem" onClick={() => { setMenuOpen(false); navigate('/profile'); }}><UserRound size={16} /> Edit profile</button><button role="menuitem" onClick={signOut}><LogOut size={16} /> Log out</button></div>}
           <button className="profile" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><div className="avatar">{initials}</div><div><strong>{user.name}</strong><span>@{user.username}</span></div><ChevronDown size={16} /></button>
         </div>
       </div>
@@ -228,6 +233,7 @@ function App({ user, onSignedOut }) {
         <Route path="library" element={<LibraryView signs={signs} stats={stats} search={search} setSearch={setSearch} onSelect={selectSign} />} />
         {/* Only the admin gets the admin page; anyone else is sent to Practice (the server also refuses them) */}
         <Route path="admin" element={isAdmin ? <AdminView onSignsChanged={loadSigns} /> : <Navigate to="/practice" replace />} />
+        <Route path="profile" element={<ProfileView user={user} onUserChanged={onUserChanged} />} />
         {/* Any other address (including "/") goes to Practice */}
         <Route path="*" element={<Navigate to="/practice" replace />} />
       </Routes>
@@ -241,7 +247,7 @@ function AuthPage({ mode, onSignedIn }) {
   const location = useLocation();
   const fieldId = useId();
   const isSignup = mode === 'signup';
-  const [form, setForm] = useState({ name: '', username: '', password: '', confirmPassword: '' });
+  const [form, setForm] = useState({ name: '', username: '', email: '', password: '', confirmPassword: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -279,7 +285,8 @@ function AuthPage({ mode, onSignedIn }) {
       <form className="auth-form" onSubmit={submit} noValidate>
         {isSignup && <div className="auth-field"><label htmlFor={`${fieldId}-name`}>Name</label><div className="auth-input"><input id={`${fieldId}-name`} value={form.name} onChange={update('name')} autoComplete="name" maxLength={40} /></div></div>}
         <div className="auth-field"><label htmlFor={`${fieldId}-username`}>Username</label><div className="auth-input"><input id={`${fieldId}-username`} value={form.username} onChange={update('username')} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={20} /></div></div>
-        <div className="auth-field"><label htmlFor={`${fieldId}-password`}>Password</label><div className="auth-input"><input id={`${fieldId}-password`} type={showPassword ? 'text' : 'password'} value={form.password} onChange={update('password')} autoComplete={isSignup ? 'new-password' : 'current-password'} maxLength={128} /><button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>{isSignup && <small className="field-hint">At least 8 characters, with a letter and a number.</small>}</div>
+        {isSignup && <div className="auth-field"><label htmlFor={`${fieldId}-email`}>Email (optional)</label><div className="auth-input"><input id={`${fieldId}-email`} type="email" value={form.email} onChange={update('email')} autoComplete="email" maxLength={254} /></div><small className="field-hint">Needed if you ever have to reset a forgotten password.</small></div>}
+        <div className="auth-field"><label htmlFor={`${fieldId}-password`}>Password</label><div className="auth-input"><input id={`${fieldId}-password`} type={showPassword ? 'text' : 'password'} value={form.password} onChange={update('password')} autoComplete={isSignup ? 'new-password' : 'current-password'} maxLength={128} /><button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>{isSignup ? <small className="field-hint">At least 8 characters, with a letter and a number.</small> : <button type="button" className="forgot-link" onClick={() => navigate('/forgot-password')}>Forgot password?</button>}</div>
         {isSignup && <div className="auth-field"><label htmlFor={`${fieldId}-confirm`}>Confirm password</label><div className="auth-input"><input id={`${fieldId}-confirm`} type={showPassword ? 'text' : 'password'} value={form.confirmPassword} onChange={update('confirmPassword')} autoComplete="new-password" maxLength={128} /></div></div>}
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button className="primary-button" type="submit" disabled={submitting}>{submitting ? 'Please wait...' : isSignup ? 'Create account' : 'Sign in'} <ArrowRight size={17} /></button>

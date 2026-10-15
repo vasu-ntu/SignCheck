@@ -68,6 +68,14 @@ db.exec(`
     uploaded_by TEXT,
     created_at TEXT NOT NULL
   );
+  -- Password reset links. Like sessions, only a fingerprint of each link's secret is stored.
+  CREATE TABLE IF NOT EXISTS password_resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+  );
 `);
 
 // Adds a column to an existing table if it isn't there yet, so databases made by older versions get upgraded
@@ -84,6 +92,9 @@ addColumnIfMissing('signs', 'language', "TEXT NOT NULL DEFAULT 'ASL'");
 addColumnIfMissing('signs', 'deleted_at', 'TEXT');
 // Older signs get their dataset label the same way the server used to work it out (drop the hyphens)
 db.exec("UPDATE signs SET dataset_label = REPLACE(id, '-', '') WHERE dataset_label IS NULL");
+// An optional email address, used for password resets. Two accounts can't share one.
+addColumnIfMissing('users', 'email', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users (email) WHERE email IS NOT NULL');
 
 // Runs a group of changes together: either all of them are saved, or none are
 function inTransaction(work) {
@@ -98,15 +109,26 @@ function inTransaction(work) {
 }
 
 // Turn database rows (snake_case columns) back into the shapes the rest of the app already uses
-const toUser = (row) => row && { id: row.id, name: row.name, username: row.username, role: row.role, passwordSalt: row.password_salt, passwordHash: row.password_hash, createdAt: row.created_at };
+const toUser = (row) => row && { id: row.id, name: row.name, username: row.username, email: row.email, role: row.role, passwordSalt: row.password_salt, passwordHash: row.password_hash, createdAt: row.created_at };
 const toSign = (row) => ({ id: row.id, name: row.name, level: row.level, category: row.category, color: row.color, language: row.language });
 const toAdminSign = (row) => ({ ...toSign(row), datasetLabel: row.dataset_label, deleted: Boolean(row.deleted_at) });
 const toAttempt = (row) => ({ id: row.id, userId: row.user_id, signId: row.sign_id, score: row.score, feedback: JSON.parse(row.feedback), landmarkCount: row.landmark_count, source: row.source, modelVersion: row.model_version, createdAt: row.created_at });
 
 const statements = {
-  insertUser: db.prepare('INSERT INTO users (id, name, username, password_salt, password_hash, created_at, role) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  insertUser: db.prepare('INSERT INTO users (id, name, username, password_salt, password_hash, created_at, role, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
   userByUsername: db.prepare('SELECT * FROM users WHERE username = ?'),
+  userByEmail: db.prepare('SELECT * FROM users WHERE email = ?'),
   userById: db.prepare('SELECT * FROM users WHERE id = ?'),
+  updateProfile: db.prepare('UPDATE users SET name = ?, email = ? WHERE id = ?'),
+  updatePassword: db.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?'),
+  deleteOtherSessions: db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?'),
+  deleteAllSessions: db.prepare('DELETE FROM sessions WHERE user_id = ?'),
+  insertReset: db.prepare('INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'),
+  liveReset: db.prepare('SELECT * FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?'),
+  markResetUsed: db.prepare('UPDATE password_resets SET used_at = ? WHERE token_hash = ?'),
+  // A new reset request cancels any older unused links for the same account, and tidies away old ones
+  cancelResets: db.prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL'),
+  deleteOldResets: db.prepare('DELETE FROM password_resets WHERE expires_at <= ?'),
   insertSession: db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'),
   liveSession: db.prepare('SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?'),
   deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
@@ -137,17 +159,42 @@ const statements = {
 
 // Users
 export const findUserByUsername = (username) => toUser(statements.userByUsername.get(username));
+export const findUserByEmail = (email) => (email ? toUser(statements.userByEmail.get(email)) : null);
 export const findUserById = (id) => toUser(statements.userById.get(id));
-// Saves a new user. Returns false if the username is already taken.
+// Saves a new user. Returns false if the username (or email) is already taken.
 export function insertUser(user) {
   try {
-    statements.insertUser.run(user.id, user.name, user.username, user.passwordSalt, user.passwordHash, user.createdAt, user.role || 'learner');
+    statements.insertUser.run(user.id, user.name, user.username, user.passwordSalt, user.passwordHash, user.createdAt, user.role || 'learner', user.email || null);
     return true;
   } catch (error) {
     if (ALREADY_EXISTS.has(error.errcode)) return false;
     throw error;
   }
 }
+// Saves a new name and email. Returns false if another account already uses that email.
+export function updateUserProfile(userId, { name, email }) {
+  try {
+    statements.updateProfile.run(name, email || null, userId);
+    return true;
+  } catch (error) {
+    if (ALREADY_EXISTS.has(error.errcode)) return false;
+    throw error;
+  }
+}
+export const updateUserPassword = (userId, passwordSalt, passwordHash) => statements.updatePassword.run(passwordSalt, passwordHash, userId);
+// Signs a user out everywhere except the session given (used after changing a password)
+export const deleteOtherSessions = (userId, keepTokenHash) => statements.deleteOtherSessions.run(userId, keepTokenHash || '');
+export const deleteAllSessions = (userId) => statements.deleteAllSessions.run(userId);
+
+// Password reset links
+export function insertPasswordReset(reset) {
+  const now = Date.now();
+  statements.deleteOldResets.run(now);
+  statements.cancelResets.run(now, reset.userId);
+  statements.insertReset.run(reset.tokenHash, reset.userId, now, reset.expiresAt);
+}
+export const findLivePasswordReset = (tokenHash) => statements.liveReset.get(tokenHash, Date.now());
+export const markPasswordResetUsed = (tokenHash) => statements.markResetUsed.run(Date.now(), tokenHash);
 
 // Sessions (only a fingerprint of each token is ever stored)
 export function insertSession(session) {

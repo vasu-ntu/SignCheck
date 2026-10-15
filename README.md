@@ -13,6 +13,12 @@ Users sign up and sign in with a username and password, and each user only sees 
 
 Data saved before the database existed (`data/users.json`, `data/sessions.json` and `data/attempts.json`) is copied into the database once, on the first start. Those JSON files are only read, never changed, and are also ignored by Git.
 
+## Accounts
+
+Sign-up asks for a name, username and password, plus an optional email address. **Edit profile** (in the profile menu) changes your name and email and lets you change your password; changing it signs you out on your other devices. Usernames can't be changed.
+
+**Forgot password** works for accounts that have an email address. This local demo doesn't send real email: the reset link is printed in the server's Terminal and added to `data/outbox.log` (ignored by Git). Each link works once, for 30 minutes, and resetting signs the account out everywhere. Links point at `http://localhost:5173` unless the `APP_URL` environment variable says otherwise.
+
 ## Admin
 
 The server creates a built-in admin account on first start (username `admin`, password `admin`). This weak password is a deliberate choice for the local demo only and must be changed before the app is run anywhere other people can reach it. Signing in as admin shows an **Admin** page where you can add, edit, remove and restore signs, upload a reference video for a sign (the browser extracts the landmarks and checks their quality before saving), and see usage totals across learners. Removed signs are hidden from learners but their attempts are kept. Uploaded videos are stored in `data/media/`, which is ignored by Git. The included `data/processed/starter.jsonl` is a small processed demo sample; the full Kaggle dataset is intentionally excluded.
