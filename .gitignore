@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Folder settings that macOS Finder creates; not part of the project
+.DS_Store
 .env
 .env.*
 data/raw/
