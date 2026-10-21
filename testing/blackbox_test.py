@@ -214,7 +214,7 @@ def case(test_id, requirement, technique, item, inputs, steps, expected, web_pag
 
 
 def web_page_case(test_id, requirement, technique, item, inputs, steps, expected):
-    # Cases that need a person in front of a camera are tested on the web page; they are listed here so the results file is complete
+    # Cases that need a person on the web page (a camera, DevTools or another browser) are tested there; they are listed here so the results file is complete
     case(test_id, requirement, technique, item, inputs, steps, expected, web_page=True)(None)
 
 
@@ -656,6 +656,18 @@ def tc55(ctx):
     real_status, _ = ctx["admin"].upload("/api/admin/signs/good-morning/reference/video", mp4_header, "video/mp4")
     return f"Text file: status {fake_status} ({fake.get('error')}); real MP4 file: status {real_status} (accepted)", fake_status == 400 and real_status == 201
 
+
+
+# Error handling on the web page and browser support
+
+web_page_case("TC-56", "FR-30, NFR-11", "State machine (permission prompt open, learner leaves)", "Leaving while the browser asks for the camera", "Chrome, camera permission for the site set to Ask", "Click Try it yourself, then Enable camera; while the permission prompt is still showing, click Back to signs; then click Allow on the prompt", "The sign list stays on screen with no camera error; the camera light does not stay on")
+web_page_case("TC-57", "FR-20, NFR-5", "State machine (Feedback, save failed, saved)", "Saving a result fails", "Chrome DevTools network request blocking with the pattern api/attempts", "Turn on request blocking for api/attempts and do a timed attempt of Hello; when the score appears, turn request blocking off and click Try saving again", "The score and feedback still show, with the message \"Your attempt couldn't be saved\" and a Try saving again button; after unblocking, the result saves, the message goes away and My progress shows one more attempt")
+web_page_case("TC-58", "FR-2, NFR-5", "State machine (signed in, session ended elsewhere)", "Session ends while the app is open", "The same learner signed in on two tabs", "Log out in the first tab; in the second tab click My progress; then sign in again", "The second tab goes to the sign-in page with the message \"Your session has ended. Please sign in again.\"; signing in works and the message is gone (a normal log out shows no message)")
+web_page_case("TC-59", "FR-4, NFR-5", "Boundary value (zero signs available)", "Empty sign library", "Admin removes all 5 signs, then restores them afterwards", "As admin remove every sign; sign in as a learner and open Practice and Sign library; as admin restore the signs", "Practice and Sign library show \"No signs are available yet\" and \"An admin needs to add a sign before you can practise.\" with no errors; the signs come back after they are restored")
+web_page_case("TC-60", "NFR-13", "Equivalence partitioning (supported browser: Chrome)", "Works in Chrome", "Latest Chrome", "Sign in, practise Hello with the camera, check the score and replay, then open My progress", "Camera, scoring, replay and My progress all work and the layout looks right")
+web_page_case("TC-61", "NFR-13", "Equivalence partitioning (supported browser: Edge)", "Works in Edge", "Latest Edge", "Sign in, practise Hello with the camera, check the score and replay, then open My progress", "Camera, scoring, replay and My progress all work and the layout looks right")
+web_page_case("TC-62", "NFR-13", "Equivalence partitioning (supported browser: Safari)", "Works in Safari", "Latest Safari", "Sign in, practise Hello with the camera, check the score and replay, then open My progress", "Camera, scoring, replay and My progress all work and the layout looks right")
+web_page_case("TC-63", "NFR-13", "Equivalence partitioning (supported browser: Firefox)", "Works in Firefox", "Latest Firefox", "Sign in, practise Hello with the camera, check the score and replay, then open My progress", "Camera, scoring, replay and My progress all work and the layout looks right")
 
 # ---------------------------------------------------------------- run everything
 

@@ -13,14 +13,6 @@ const CAPTURE_DURATION_MS = 3000;
 // Safety limit on how many frames one attempt can keep, in case detection runs unusually fast
 const MAX_ATTEMPT_FRAMES = 600;
 
-const fallbackSigns = [
-  { id: 'thank-you', name: 'Thank you', level: 'Beginner', category: 'Everyday', color: 'coral' },
-  { id: 'hello', name: 'Hello', level: 'Beginner', category: 'Everyday', color: 'yellow' },
-  { id: 'please', name: 'Please', level: 'Beginner', category: 'Everyday', color: 'blue' },
-  { id: 'yes', name: 'Yes', level: 'Beginner', category: 'Everyday', color: 'pink' },
-  { id: 'no', name: 'No', level: 'Beginner', category: 'Everyday', color: 'yellow' },
-];
-
 // The same rules the server checks, so people see problems before the form is sent
 function signupProblem({ name, username, email, password, confirmPassword }) {
   if (!name.trim() || name.trim().length > 40) return 'Enter your name (up to 40 characters).';
@@ -61,19 +53,32 @@ function signStats(attempts, signId) {
 function Root() {
   // undefined = still checking for a saved session, null = signed out
   const [user, setUser] = useState(undefined);
+  // True when the session ended on its own (expired or signed out elsewhere), so the sign-in page can say why
+  const [sessionEnded, setSessionEnded] = useState(false);
+  const userRef = useRef(user);
+  userRef.current = user;
   useEffect(() => {
     api('/api/auth/me').then(({ ok, data }) => setUser(ok ? data.user : null)).catch(() => setUser(null));
   }, []);
+  const signIn = (signedInUser) => {
+    setSessionEnded(false);
+    setUser(signedInUser);
+  };
+  // Only counts as "ended" if someone was signed in, so a late reply after a normal log out doesn't show the message
+  const signedOut = (expired = false) => {
+    if (userRef.current) setSessionEnded(Boolean(expired));
+    setUser(null);
+  };
   if (user === undefined) return null;
   return <BrowserRouter>
     <Routes>
-      <Route path="/login" element={user ? <SignedInRedirect /> : <AuthPage key="login" mode="login" onSignedIn={setUser} />} />
-      <Route path="/signup" element={user ? <SignedInRedirect /> : <AuthPage key="signup" mode="signup" onSignedIn={setUser} />} />
+      <Route path="/login" element={user ? <SignedInRedirect /> : <AuthPage key="login" mode="login" onSignedIn={signIn} notice={sessionEnded ? 'Your session has ended. Please sign in again.' : ''} />} />
+      <Route path="/signup" element={user ? <SignedInRedirect /> : <AuthPage key="signup" mode="signup" onSignedIn={signIn} />} />
       {/* Every other page needs a signed-in user */}
       {/* Password reset pages work whether or not someone is signed in */}
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage onPasswordReset={() => setUser(null)} />} />
-      <Route path="*" element={user ? <App user={user} onSignedOut={() => setUser(null)} onUserChanged={setUser} /> : <RedirectToLogin />} />
+      <Route path="/reset-password" element={<ResetPasswordPage onPasswordReset={() => signedOut(false)} />} />
+      <Route path="*" element={user ? <App user={user} onSignedOut={signedOut} onUserChanged={setUser} /> : <RedirectToLogin />} />
     </Routes>
   </BrowserRouter>;
 }
@@ -93,7 +98,9 @@ function App({ user, onSignedOut, onUserChanged }) {
   const navigate = useNavigate();
   const location = useLocation();
   const practiceMatch = useMatch('/practice/:signId');
-  const [signs, setSigns] = useState(fallbackSigns);
+  // null while the sign list is loading; an empty list means there are no signs yet
+  const [signs, setSigns] = useState(null);
+  const [signsError, setSignsError] = useState(false);
   const [lastSignId, setLastSignId] = useState(null);
   const [stage, setStage] = useState('reference');
   const [score, setScore] = useState(82);
@@ -116,6 +123,12 @@ function App({ user, onSignedOut, onUserChanged }) {
   const [savedAttemptId, setSavedAttemptId] = useState(null);
   // none → discarding → discarded (or failed)
   const [discardStatus, setDiscardStatus] = useState('none');
+  // idle → saving → saved, or failed (the receipt is kept so the learner can try saving again) or expired
+  const [saveStatus, setSaveStatus] = useState('idle');
+  const [pendingReceipt, setPendingReceipt] = useState(null);
+  // Counts camera requests. A permission answer for an old request (because the learner left the session or
+  // asked again) is ignored and that camera is switched straight off.
+  const cameraRequestRef = useRef(0);
 
   // Which page to show comes from the address bar, so refreshing keeps you on the same page
   const view = location.pathname.startsWith('/progress') ? 'progress' : location.pathname.startsWith('/library') ? 'library' : location.pathname.startsWith('/admin') ? 'admin' : location.pathname.startsWith('/profile') ? 'profile' : 'practice';
@@ -123,18 +136,25 @@ function App({ user, onSignedOut, onUserChanged }) {
   // The chosen sign is in the address too (/practice/hello). Outside Practice, remember the last one picked.
   const signId = practiceMatch?.params.signId;
   useEffect(() => { if (signId) setLastSignId(signId); }, [signId]);
-  const selected = signs.find((sign) => sign.id === (signId || lastSignId)) || signs[0];
+  const signList = signs || [];
+  const signsState = signs === null ? (signsError ? 'error' : 'loading') : 'empty';
+  const selected = signList.find((sign) => sign.id === (signId || lastSignId)) || signList[0];
 
   // Wraps api() so that a "please sign in" reply (for example an expired session) sends the user back to sign in
   const authed = async (path, options) => {
     const result = await api(path, options);
-    if (result.status === 401) onSignedOut();
+    if (result.status === 401) onSignedOut(true);
     return result;
   };
 
   // Load the sign list; the admin page calls this again after signs are added, edited or removed
   const loadSigns = () => {
-    authed('/api/signs').then(({ ok, data }) => { if (ok && data.signs?.length) setSigns(data.signs); }).catch(() => {});
+    authed('/api/signs').then(({ ok, data }) => {
+      if (ok) {
+        setSigns(data.signs || []);
+        setSignsError(false);
+      } else setSignsError(true);
+    }).catch(() => setSignsError(true));
   };
   useEffect(loadSigns, []);
 
@@ -145,6 +165,8 @@ function App({ user, onSignedOut, onUserChanged }) {
 
   // When the camera stream is replaced, or this screen closes on sign out, switch the old stream off
   useEffect(() => () => cameraStream?.getTracks().forEach((track) => track.stop()), [cameraStream]);
+  // If this screen closes (for example on sign out) while the browser is still asking for the camera, ignore the answer
+  useEffect(() => () => { cameraRequestRef.current += 1; }, []);
 
   // The phone menu closes whenever the page changes...
   useEffect(() => { setMobileMenuOpen(false); }, [location.pathname]);
@@ -178,6 +200,8 @@ function App({ user, onSignedOut, onUserChanged }) {
     setAttemptFrames(capture.sequence.frames);
     setSavedAttemptId(null);
     setDiscardStatus('none');
+    setSaveStatus('idle');
+    setPendingReceipt(null);
     const response = await authed('/api/analyze', { method: 'POST', body: { signId: selected.id, sequence: capture.sequence } }).catch(() => null);
     if (!response?.ok) {
       setAnalysisError(response?.data?.error || 'Analysis could not be completed. Keep your hands visible and try again.');
@@ -188,16 +212,33 @@ function App({ user, onSignedOut, onUserChanged }) {
     setScore(result.score);
     setAnalysis(result);
     setStage('feedback');
-    // Save with the receipt the analysis gave back; the server fills in the score and feedback from its own record
-    const saved = await authed('/api/attempts', { method: 'POST', body: { receiptId: result.receiptId } }).catch(() => null);
-    // Add the new attempt straight away so My progress is up to date without waiting for a reload
+    await saveResult(result.receiptId);
+  };
+
+  // Saves a scored attempt with the receipt the analysis gave back; the server fills in the score and feedback
+  // from its own record. If saving fails, the learner is told and can try again.
+  const saveResult = async (receiptId, retrying = false) => {
+    setSaveStatus(retrying ? 'retrying' : 'saving');
+    const saved = await authed('/api/attempts', { method: 'POST', body: { receiptId } }).catch(() => null);
     if (saved?.ok) {
+      // Add the new attempt straight away so My progress is up to date without waiting for a reload
       setAttempts((current) => [...current, saved.data.attempt]);
       setSavedAttemptId(saved.data.attempt.id);
+      setSaveStatus('saved');
+      setPendingReceipt(null);
+      return;
     }
+    // A finished session is handled by the sign-in page
+    if (saved?.status === 401) return;
+    // A receipt that was already used or has expired can't be tried again
+    const expired = saved?.status === 409;
+    setPendingReceipt(expired ? null : receiptId);
+    setSaveStatus(expired ? 'expired' : 'failed');
   };
 
   const startPractice = async () => {
+    const request = cameraRequestRef.current + 1;
+    cameraRequestRef.current = request;
     setCameraError('');
     setStage('camera');
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -207,9 +248,15 @@ function App({ user, onSignedOut, onUserChanged }) {
     try {
       setCameraError('Requesting camera access...');
       const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      // The learner left the session (or asked again) while the browser was asking: switch this camera straight off
+      if (request !== cameraRequestRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       setCameraStream(stream);
       setStage('camera');
     } catch (error) {
+      if (request !== cameraRequestRef.current) return;
       const message = error.name === 'NotAllowedError' ? 'Camera permission was denied. Click the camera icon in the address bar and choose Allow (on a Mac you may also need System Settings → Privacy & Security → Camera), then choose Enable camera.' : error.name === 'NotFoundError' ? 'No camera was found. Connect a webcam and try again.' : 'The camera could not be started. Check browser permissions and try again.';
       setCameraError(message);
       setStage('camera');
@@ -228,6 +275,8 @@ function App({ user, onSignedOut, onUserChanged }) {
 
   // Leaving a practice session always turns the camera off
   const endSession = () => {
+    // Any camera permission answer still on its way now belongs to a finished session and is ignored
+    cameraRequestRef.current += 1;
     stopCamera();
     setStage('reference');
   };
@@ -269,7 +318,7 @@ function App({ user, onSignedOut, onUserChanged }) {
   };
 
   // Real numbers for this learner, worked out from their own saved attempts
-  const stats = Object.fromEntries(signs.map((sign) => [sign.id, signStats(attempts, sign.id)]));
+  const stats = Object.fromEntries(signList.map((sign) => [sign.id, signStats(attempts, sign.id)]));
   const streak = currentStreak(attempts);
   const now = new Date();
   const greeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening';
@@ -277,13 +326,13 @@ function App({ user, onSignedOut, onUserChanged }) {
   const firstName = user.name.split(' ')[0];
   const initials = user.name.split(' ').map((word) => word[0]).join('').slice(0, 2).toUpperCase();
 
-  const practiceView = <div className="content-grid">
-    <section className="practice-column"><div className="section-heading"><div><p className="eyebrow">Today’s practice</p><h2>Choose a sign to practise</h2></div><span className="count-pill">{signs.length} supported signs</span></div><div className="sign-list">{signs.map((sign) => <button key={sign.name} className={`sign-row ${selected.name === sign.name ? 'selected' : ''}`} onClick={() => selectSign(sign)}><span className={`sign-glyph ${sign.color}`}><Hand size={23} /></span><span className="sign-copy"><strong>{sign.name}</strong><span>{sign.category} <i>·</i> {sign.level}</span></span><span className="progress-mini"><span style={{ width: `${stats[sign.id].best}%` }} /></span><span className="percent">{stats[sign.id].best}%</span><ChevronDown className="row-arrow" size={17} /></button>)}</div><button className="library-link" onClick={() => navigate('/library')}>Browse full sign library <ArrowRight size={16} /></button><div className="session-note"><div className="note-icon"><Sparkles size={18} /></div><div><strong>Small steps add up</strong><p>Practising one sign well is better than rushing through ten.</p></div></div></section>
+  const practiceView = selected && <div className="content-grid">
+    <section className="practice-column"><div className="section-heading"><div><p className="eyebrow">Today’s practice</p><h2>Choose a sign to practise</h2></div><span className="count-pill">{signList.length} supported signs</span></div><div className="sign-list">{signList.map((sign) => <button key={sign.name} className={`sign-row ${selected.name === sign.name ? 'selected' : ''}`} onClick={() => selectSign(sign)}><span className={`sign-glyph ${sign.color}`}><Hand size={23} /></span><span className="sign-copy"><strong>{sign.name}</strong><span>{sign.category} <i>·</i> {sign.level}</span></span><span className="progress-mini"><span style={{ width: `${stats[sign.id].best}%` }} /></span><span className="percent">{stats[sign.id].best}%</span><ChevronDown className="row-arrow" size={17} /></button>)}</div><button className="library-link" onClick={() => navigate('/library')}>Browse full sign library <ArrowRight size={16} /></button><div className="session-note"><div className="note-icon"><Sparkles size={18} /></div><div><strong>Small steps add up</strong><p>Practising one sign well is better than rushing through ten.</p></div></div></section>
     <section className="practice-panel" aria-live="polite"><div className="panel-header"><div><p className="eyebrow">Practice sign</p><h2>{selected.name}</h2></div><span className="difficulty">{selected.level}</span></div><ReferenceCard key={selected.id} sign={selected} speed={referenceSpeed} onSpeedChange={setReferenceSpeed} onStart={() => setStage('explain')} onSelfTest={runSelfTest} selfTest={selfTest} /></section>
   </div>;
 
   // During a practice session the sign list is hidden so the reference, camera, score and feedback all fit on screen together
-  const sessionView = <SessionView sign={selected} stage={stage} speed={referenceSpeed} onSpeedChange={setReferenceSpeed} cameraStream={cameraStream} cameraError={cameraError} onEnableCamera={startPractice} onAnalyse={analyse} score={score} analysis={analysis} analysisError={analysisError} attemptFrames={attemptFrames} savedAttemptId={savedAttemptId} discardStatus={discardStatus} onDiscard={discardAttempt} onRetry={startPractice} onNext={endSession} onEnd={endSession} onHelp={() => setHelpOpen(true)} />;
+  const sessionView = selected && <SessionView sign={selected} stage={stage} speed={referenceSpeed} onSpeedChange={setReferenceSpeed} cameraStream={cameraStream} cameraError={cameraError} onEnableCamera={startPractice} onAnalyse={analyse} score={score} analysis={analysis} analysisError={analysisError} attemptFrames={attemptFrames} savedAttemptId={savedAttemptId} discardStatus={discardStatus} onDiscard={discardAttempt} saveStatus={saveStatus} onRetrySave={() => saveResult(pendingReceipt, true)} onRetry={startPractice} onNext={endSession} onEnd={endSession} onHelp={() => setHelpOpen(true)} />;
 
   return <main className="app-shell">
     <aside className={`sidebar ${mobileMenuOpen ? 'menu-open' : ''}`}>
@@ -292,7 +341,7 @@ function App({ user, onSignedOut, onUserChanged }) {
       <button className="mobile-menu-button" aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'} aria-expanded={mobileMenuOpen} aria-controls="app-menu" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}</button>
       {/* On wide screens this wrapper doesn't affect the layout; on phones it becomes the drop-down menu */}
       <div className="sidebar-menu" id="app-menu">
-        <nav className="nav-list" aria-label="Main navigation"><button className={`nav-item ${view === 'practice' ? 'active' : ''}`} onClick={() => go(`/practice/${selected.id}`)}><Target size={18} /> Practice</button><button className={`nav-item ${view === 'progress' ? 'active' : ''}`} onClick={() => go('/progress')}><Gauge size={18} /> My progress</button><button className={`nav-item ${view === 'library' ? 'active' : ''}`} onClick={() => go('/library')}><Sparkles size={18} /> Sign library</button>{isAdmin && <button className={`nav-item ${view === 'admin' ? 'active' : ''}`} onClick={() => go('/admin')}><ShieldCheck size={18} /> Admin</button>}</nav>
+        <nav className="nav-list" aria-label="Main navigation"><button className={`nav-item ${view === 'practice' ? 'active' : ''}`} onClick={() => go(selected ? `/practice/${selected.id}` : '/practice')}><Target size={18} /> Practice</button><button className={`nav-item ${view === 'progress' ? 'active' : ''}`} onClick={() => go('/progress')}><Gauge size={18} /> My progress</button><button className={`nav-item ${view === 'library' ? 'active' : ''}`} onClick={() => go('/library')}><Sparkles size={18} /> Sign library</button>{isAdmin && <button className={`nav-item ${view === 'admin' ? 'active' : ''}`} onClick={() => go('/admin')}><ShieldCheck size={18} /> Admin</button>}</nav>
         <div className="sidebar-bottom">
           <button className="streak-card" onClick={() => go('/progress')}><div className="streak-icon"><Flame size={20} /></div><div><strong>{streak} day streak</strong><span>{streak > 0 ? 'Keep it going!' : 'Practise today to start one'}</span></div><ArrowRight size={16} /></button>
           <a className="nav-item quiet" href="#help" onClick={(event) => { event.preventDefault(); setMobileMenuOpen(false); setHelpOpen(true); }}><CircleHelp size={18} /> How it works</a>
@@ -306,9 +355,9 @@ function App({ user, onSignedOut, onUserChanged }) {
     <section className="workspace" id="practice">
       <header className="topbar"><div><p className="eyebrow">{today}</p><h1>{greeting}, {firstName}.</h1></div><button className="icon-button" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={20} /></button></header>
       <Routes>
-        <Route path="practice/:signId?" element={stage === 'reference' ? practiceView : sessionView} />
-        <Route path="progress" element={<ProgressView signs={signs} stats={stats} attempts={attempts} onPractice={() => navigate(`/practice/${selected.id}`)} onDeleteAttempt={deleteAttempt} request={authed} onEditProfile={() => navigate('/profile')} />} />
-        <Route path="library" element={<LibraryView signs={signs} stats={stats} search={search} setSearch={setSearch} onSelect={selectSign} />} />
+        <Route path="practice/:signId?" element={!selected ? <NoSigns state={signsState} /> : stage === 'reference' ? practiceView : sessionView} />
+        <Route path="progress" element={<ProgressView signs={signList} stats={stats} attempts={attempts} onPractice={() => navigate(selected ? `/practice/${selected.id}` : '/practice')} onDeleteAttempt={deleteAttempt} request={authed} onEditProfile={() => navigate('/profile')} />} />
+        <Route path="library" element={<LibraryView signs={signList} signsState={signsState} stats={stats} search={search} setSearch={setSearch} onSelect={selectSign} />} />
         {/* Only the admin gets the admin page; anyone else is sent to Practice (the server also refuses them) */}
         <Route path="admin" element={isAdmin ? <AdminView onSignsChanged={loadSigns} /> : <Navigate to="/practice" replace />} />
         <Route path="profile" element={<ProfileView user={user} onUserChanged={onUserChanged} />} />
@@ -320,7 +369,7 @@ function App({ user, onSignedOut, onUserChanged }) {
   </main>;
 }
 
-function AuthPage({ mode, onSignedIn }) {
+function AuthPage({ mode, onSignedIn, notice = '' }) {
   const navigate = useNavigate();
   const location = useLocation();
   const fieldId = useId();
@@ -360,6 +409,8 @@ function AuthPage({ mode, onSignedIn }) {
     <section className="auth-card">
       <div className="brand"><span className="brand-mark"><Hand size={19} /></span><span>sign<span className="brand-accent">check</span></span></div>
       <div className="auth-heading"><p className="eyebrow">{isSignup ? 'Create your account' : 'Welcome back'}</p><h1>{isSignup ? 'Sign up to start practising' : 'Sign in to SignCheck'}</h1></div>
+      {/* Shown when the app sent them here because their session ran out */}
+      {notice && <p className="auth-notice" role="status">{notice}</p>}
       <form className="auth-form" onSubmit={submit} noValidate>
         {isSignup && <div className="auth-field"><label htmlFor={`${fieldId}-name`}>Name</label><div className="auth-input"><input id={`${fieldId}-name`} value={form.name} onChange={update('name')} autoComplete="name" maxLength={40} /></div></div>}
         <div className="auth-field"><label htmlFor={`${fieldId}-username`}>Username</label><div className="auth-input"><input id={`${fieldId}-username`} value={form.username} onChange={update('username')} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={20} /></div></div>
@@ -395,7 +446,7 @@ function HelpPanel({ onClose }) {
   </section></div>;
 }
 
-function LibraryView({ signs, stats, search, setSearch, onSelect }) {
+function LibraryView({ signs, signsState, stats, search, setSearch, onSelect }) {
   // Each filter starts at "All"; the choices come from the signs themselves
   const noFilters = { level: 'All', category: 'All', language: 'All', status: 'All' };
   const [filters, setFilters] = useState(noFilters);
@@ -409,7 +460,17 @@ function LibraryView({ signs, stats, search, setSearch, onSelect }) {
   const filtering = Object.values(filters).some((value) => value !== 'All');
   return <section className="dashboard-view"><div className="view-heading"><div><p className="eyebrow">Build your vocabulary</p><h2>Sign library</h2><p>Choose a sign to learn and practise at your own pace.</p></div><span className="count-pill">{filtered.length} available</span></div><div className="library-search"><Sparkles size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search signs or categories" aria-label="Search signs" /></div>
     <div className="library-filters">{filterSelect('level', 'Difficulty', choices(signs.map((sign) => sign.level)))}{filterSelect('category', 'Category', choices(signs.map((sign) => sign.category)))}{filterSelect('language', 'Language', choices(signs.map((sign) => sign.language || 'ASL')))}{filterSelect('status', 'Practice status', ['All', 'Not started', 'Practising', 'Mastered'])}{filtering && <button className="inline-link" onClick={() => setFilters(noFilters)}>Clear filters</button>}</div>
-    <div className="library-grid">{filtered.map((sign) => <button className="library-card" key={sign.id} onClick={() => onSelect(sign)}><span className={`sign-glyph ${sign.color}`}><Hand size={27} /></span><span><strong>{sign.name}</strong><small>{sign.category} · {sign.level} · {practiceStatus(stats[sign.id])}</small></span><span className="library-progress">{stats[sign.id].best}%<ArrowRight size={16} /></span></button>)}</div>{!filtered.length && <div className="empty-state"><Sparkles size={25} /><strong>No matching signs</strong><p>Try another word or change the filters.</p></div>}</section>;
+    <div className="library-grid">{filtered.map((sign) => <button className="library-card" key={sign.id} onClick={() => onSelect(sign)}><span className={`sign-glyph ${sign.color}`}><Hand size={27} /></span><span><strong>{sign.name}</strong><small>{sign.category} · {sign.level} · {practiceStatus(stats[sign.id])}</small></span><span className="library-progress">{stats[sign.id].best}%<ArrowRight size={16} /></span></button>)}</div>{!signs.length ? <NoSigns state={signsState} /> : !filtered.length && <div className="empty-state"><Sparkles size={25} /><strong>No matching signs</strong><p>Try another word or change the filters.</p></div>}</section>;
+}
+
+// Shown instead of the sign list while it loads, if it can't be loaded, or if there are no signs yet
+function NoSigns({ state }) {
+  const text = {
+    loading: ['Loading signs...', ''],
+    error: ['Could not load the sign list', 'Check that the server is running, then refresh the page.'],
+    empty: ['No signs are available yet', 'An admin needs to add a sign before you can practise.'],
+  }[state] || [];
+  return <div className="empty-state" role="status"><Sparkles size={25} /><strong>{text[0]}</strong>{text[1] && <p>{text[1]}</p>}</div>;
 }
 
 // Loads the sign's reference recording and shows it as a moving skeleton
@@ -448,7 +509,7 @@ function ReferenceCard({ sign, speed, onSpeedChange, onStart, onSelfTest, selfTe
 
 // A practice session: reference on the left, the camera (or your attempt replay after scoring) on the right,
 // and the score and feedback underneath, so everything is visible at the same time
-function SessionView({ sign, stage, speed, onSpeedChange, cameraStream, cameraError, onEnableCamera, onAnalyse, score, analysis, analysisError, attemptFrames, savedAttemptId, discardStatus, onDiscard, onRetry, onNext, onEnd, onHelp }) {
+function SessionView({ sign, stage, speed, onSpeedChange, cameraStream, cameraError, onEnableCamera, onAnalyse, score, analysis, analysisError, attemptFrames, savedAttemptId, discardStatus, onDiscard, saveStatus, onRetrySave, onRetry, onNext, onEnd, onHelp }) {
   // One play button drives both the reference and the attempt replay, so they can be watched side by side
   const [playing, setPlaying] = useState(true);
   return <section className="practice-panel session-panel" aria-live="polite">
@@ -467,7 +528,7 @@ function SessionView({ sign, stage, speed, onSpeedChange, cameraStream, cameraEr
         {stage === 'analysis-error' && <AnalysisError message={analysisError} onRetry={onRetry} />}
       </div>
     </div>
-    {stage === 'feedback' && <FeedbackCard score={score} analysis={analysis} onRetry={onRetry} onNext={onNext} savedAttemptId={savedAttemptId} discardStatus={discardStatus} onDiscard={onDiscard} />}
+    {stage === 'feedback' && <FeedbackCard score={score} analysis={analysis} onRetry={onRetry} onNext={onNext} savedAttemptId={savedAttemptId} discardStatus={discardStatus} onDiscard={onDiscard} saveStatus={saveStatus} onRetrySave={onRetrySave} />}
   </section>;
 }
 
@@ -631,7 +692,7 @@ function CameraCard({ stream, cameraError, onEnable, onAnalyse }) {
   return <><div className="camera-stage">{stream ? <><video ref={videoRef} autoPlay muted playsInline className="camera-video" /><div className="landmark-status">{landmarkStatus} · {landmarkCount} frames</div>{countdown && <div className="countdown-overlay"><span>{countdown}</span><small>{paused ? 'Paused' : 'Get ready'}</small></div>}{captureState === 'capturing' && <div className="capture-overlay"><span className="capture-dot" /><span>{paused ? 'Paused' : `Attempt window · ${secondsLeft}s left`}</span><span className="capture-progress"><span style={{ width: `${captureProgress}%` }} /></span></div>}{paused && captureState === 'capturing' && <div className="paused-overlay">Paused</div>}</> : <><Video className="camera-icon" size={34} /><p>{cameraError || 'Camera preview'}</p><span>{cameraError ? 'Your camera is required for practice.' : 'Camera access starts when you choose to enable it.'}</span></>}<div className="camera-status"><span className={`status-dot ${stream ? '' : 'off'}`} /> {stream ? 'Camera ready' : 'Camera not connected'}</div></div><div className="capture-guidance">{CAPTURE_TIPS.map((tip) => <span key={tip}>{tip}</span>)}</div><div className="instruction"><div><strong>{paused ? 'Paused' : captureState === 'capturing' ? 'Perform once, then hold' : 'Ready when you are'}</strong><p>{paused ? 'Press Resume to carry on with this attempt, or Stop to cancel it. Nothing is saved unless the attempt finishes.' : captureState === 'capturing' ? 'Perform the sign at your natural speed, then hold the final position briefly.' : 'Position yourself about 1 metre from the camera. Perform the sign naturally, then hold the final position briefly.'}</p></div><LockKeyhole size={18} className="muted-icon" /></div>{!stream && <button className="secondary-button camera-button" onClick={onEnable}><Video size={17} /> Enable camera</button>}{stream && !inAttempt && <button className="primary-button" onClick={startCapture} disabled={captureState !== 'ready' || landmarkCount < 8}>{captureState === 'analysing' ? 'Analysing...' : 'Start timed attempt'} <Sparkles size={18} /></button>}{stream && inAttempt && <div className="button-row"><button className="secondary-button" onClick={togglePause}>{paused ? <><Play size={16} /> Resume</> : <><Pause size={16} /> Pause</>}</button><button className="secondary-button" onClick={stopCapture}><Square size={15} /> Stop</button></div>}</>;
 }
 
-function FeedbackCard({ score, analysis, onRetry, onNext, savedAttemptId, discardStatus, onDiscard }) {
+function FeedbackCard({ score, analysis, onRetry, onNext, savedAttemptId, discardStatus, onDiscard, saveStatus, onRetrySave }) {
   const feedback = analysis?.feedback || {};
   const windowNote = analysis?.attemptActiveFrameCount ? `Active signing interval scored: ${analysis.attemptActiveFrameCount} frames.` : '';
   const hasConfidence = Number.isFinite(analysis?.confidence);
@@ -644,6 +705,9 @@ function FeedbackCard({ score, analysis, onRetry, onNext, savedAttemptId, discar
     {analysis?.details?.usedOtherHand && <p className="demo-note">You signed with your other hand, so your attempt was compared as a mirror image. That's fine.</p>}
     {feedback.quality && <p className="quality-note">{feedback.quality}</p>}
     <p className="demo-note">Live hand and body points compared with the reference for this sign.{hasConfidence && ` Confidence shows how sure SignCheck is about this score: it combines how clearly your hands were tracked (${analysis.trackingConfidence}%) and how much of them could be compared (${analysis.comparisonConfidence}%).`}</p>
+    {/* If saving failed, the score is still shown and the learner can try saving it again */}
+    {(saveStatus === 'failed' || saveStatus === 'retrying') && <div className="save-note" role="alert"><p>Your attempt couldn't be saved, so it won't show in My progress yet. Check that the server is running, then try again.</p><button className="secondary-button" onClick={onRetrySave} disabled={saveStatus === 'retrying'}>{saveStatus === 'retrying' ? 'Saving...' : 'Try saving again'}</button></div>}
+    {saveStatus === 'expired' && <div className="save-note" role="alert"><p>This result has already been saved or is no longer available. Please try the sign again.</p></div>}
     <div className="button-row"><button className="secondary-button" onClick={onRetry}><RotateCcw size={17} /> Try again</button><button className="primary-button" onClick={onNext}>Next sign <ArrowRight size={18} /></button></div>
     {savedAttemptId && (discardStatus === 'discarded' ? <p className="self-test-result">Attempt discarded. It won't count in your progress.</p> : <button className="self-test-button" onClick={onDiscard} disabled={discardStatus === 'discarding'}>{discardStatus === 'discarding' ? 'Discarding...' : discardStatus === 'failed' ? 'Could not discard the attempt. Try again' : 'Discard this attempt'}</button>)}
   </div>;

@@ -52,6 +52,7 @@ button.profile { width: 100%; border: 0; border-top: 1px solid var(--line); back
 .password-toggle { border: 0; background: transparent; color: #8a948e; display: grid; place-items: center; padding: 4px; }
 .field-hint { display: block; color: #8a948e; font-size: 10px; margin-top: 6px; }
 .auth-error { margin: 0; color: #a56642; background: #fff3e8; border-radius: 8px; padding: 10px 12px; font-size: 11px; line-height: 1.5; }
+.auth-notice { margin: 0 0 16px; color: #577066; background: #eaf5ed; border-radius: 8px; padding: 10px 12px; font-size: 11px; line-height: 1.5; }
 .auth-form .primary-button { margin-top: 6px; }
 .auth-switch { margin: 20px 0 0; text-align: center; color: #838c87; font-size: 11px; }
 .auth-switch button { border: 0; background: transparent; color: var(--green); font-weight: 700; padding: 0; }
@@ -121,6 +122,7 @@ button.profile { width: 100%; border: 0; border-top: 1px solid var(--line); back
 .paused-overlay { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: #14252166; color: #fff; font-family: 'Space Grotesk'; font-size: 30px; letter-spacing: -.5px; }
 .session-feedback { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 18px; }
 .session-feedback .score-stage { min-height: 190px; }
+.save-note { margin: 0 0 12px; color: #a56642; background: #fff3e8; border-radius: 8px; padding: 10px 12px; font-size: 11px; line-height: 1.5; }.save-note p { margin: 0; }.save-note button { margin-top: 9px; width: auto; padding: 9px 14px; }
 .confidence-pill { display: inline-block; margin: 10px 0 0; font-size: 11px; font-weight: 700; color: var(--green); background: var(--mint); border-radius: 20px; padding: 5px 10px; }
 .quality-note { margin: 0 0 12px; color: #936d26; background: #fff4df; border-radius: 8px; padding: 9px 11px; font-size: 10px; line-height: 1.5; }
 @media (max-width: 900px) { .session-grid { grid-template-columns: 1fr; } }
