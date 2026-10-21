@@ -27,6 +27,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS_FILE = os.path.join(PROJECT, "testing", "blackbox_results.csv")
@@ -115,11 +116,32 @@ class Client:
         except ValueError:
             return status, {}
 
+    def upload(self, path, data, content_type):
+        # Sends a file as raw bytes (used for reference videos)
+        request = urllib.request.Request(self.base + path, data=data, method="PUT", headers={"Content-Type": content_type, "Cookie": self.cookie or ""})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.status, json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read() or b"{}")
+
 
 def sign_up(server, username, email="", name="Test Learner", password=TEST_PASSWORD, confirm=None):
     client = Client(server)
     status, data = client.call("POST", "/api/auth/signup", {"name": name, "username": username, "email": email, "password": password, "confirmPassword": password if confirm is None else confirm})
     return client, status, data
+
+
+def analyse(client, sign_id, frames):
+    return client.call("POST", "/api/analyze", {"signId": sign_id, "sequence": {"frames": frames}})
+
+
+def practise_and_save(client, sign_id, frames):
+    # Does an attempt the same way the app does: score it first, then save it with the receipt the analysis gives back
+    status, result = analyse(client, sign_id, frames)
+    if status != 200:
+        return status, result
+    return client.call("POST", "/api/attempts", {"receiptId": result["receiptId"]})
 
 
 def sign_in(server, username, password=TEST_PASSWORD):
@@ -389,7 +411,7 @@ def tc24(ctx):
 def tc25(ctx):
     a, _, _ = sign_up(ctx["server"], "privacya")
     b, _, _ = sign_up(ctx["server"], "privacyb")
-    _, saved = a.call("POST", "/api/attempts", {"signId": "hello", "score": 55, "feedback": {"handShape": "ok", "movement": "ok"}})
+    _, saved = practise_and_save(a, "hello", ctx["right_attempt"])
     _, b_list = b.call("GET", "/api/attempts")
     delete_status, _ = b.call("POST", f"/api/attempts/{saved['attempt']['id']}/delete", {})
     _, a_list = a.call("GET", "/api/attempts")
@@ -464,7 +486,7 @@ def tc34(ctx):
 @case("TC-35", "FR-20, NFR-20", "Equivalence partitioning (valid)", "Save attempt result", "The scored attempt from TC-29", "Finish an attempt, then open the practice history", "Attempt saved with sign, score, feedback, scoring version and time")
 def tc35(ctx):
     result = ctx["right_result"]
-    status, data = ctx["learner"].call("POST", "/api/attempts", {"signId": "hello", "score": result["score"], "feedback": result["feedback"], "landmarkCount": len(ctx["right_attempt"]), "source": result["source"], "modelVersion": result["modelVersion"]})
+    status, data = ctx["learner"].call("POST", "/api/attempts", {"receiptId": result["receiptId"]})
     _, history = ctx["learner"].call("GET", "/api/attempts")
     saved = history["attempts"][-1]
     ok = status == 201 and saved["signId"] == "hello" and saved["score"] == result["score"] and saved["feedback"]["handShape"] and saved["createdAt"] and saved["modelVersion"] == CURRENT_SCORING
@@ -482,8 +504,8 @@ web_page_case("TC-39", "FR-19, FR-35", "State machine (Feedback to Camera by Try
 @case("TC-40", "FR-21", "Equivalence partitioning (valid)", "Practice history and delete", "Learner with 2 saved attempts", "Open My progress, then delete one attempt from the history", "Both attempts listed with their dates; after deleting, one attempt is left")
 def tc40(ctx):
     client, _, _ = sign_up(ctx["server"], "historyuser")
-    for score in (40, 62):
-        client.call("POST", "/api/attempts", {"signId": "hello", "score": score, "feedback": {"handShape": "ok", "movement": "ok"}})
+    for _ in range(2):
+        practise_and_save(client, "hello", ctx["right_attempt"])
     _, before = client.call("GET", "/api/attempts")
     status, _ = client.call("POST", f"/api/attempts/{before['attempts'][0]['id']}/delete", {})
     _, after = client.call("GET", "/api/attempts")
@@ -504,7 +526,7 @@ def tc42(ctx):
     board_out, _, _ = sign_up(ctx["server"], "boardout", name="Board Out")
     admin, _, _ = sign_in(ctx["server"], "admin", "admin")
     for client in (board_in, board_out, admin):
-        client.call("POST", "/api/attempts", {"signId": "hello", "score": 70, "feedback": {"handShape": "ok", "movement": "ok"}})
+        practise_and_save(client, "hello", ctx["right_attempt"])
     board_in.call("POST", "/api/account/leaderboard", {"optIn": True})
     admin.call("POST", "/api/account/leaderboard", {"optIn": True})
     status, data = board_out.call("GET", "/api/leaderboard")
@@ -522,13 +544,15 @@ def tc43(ctx):
     return f"Signed out: status {signed_out}; learner: status {learner}; admin: status {admin_status}", signed_out == 401 and learner == 403 and admin_status == 200
 
 
-@case("TC-44", "FR-28", "State machine (sign: active, removed, restored)", "Add, remove and restore a sign", "New sign: Good morning (Intermediate, Greetings, ASL, blue)", "As admin add the sign, remove it, then restore it; check the learner's sign list each time", "Learners see the sign after adding, not after removing (their history is kept), and again after restoring")
+@case("TC-44", "FR-28", "State machine (sign: active, removed, restored)", "Add, remove and restore a sign", "New sign: Good morning (Intermediate, Greetings, ASL, blue), with a reference so the learner can practise it", "As admin add the sign and upload its reference; the learner practises it once; the admin then removes it and restores it, and the learner's sign list is checked each time", "Learners see the sign after adding, not after removing (their history is kept), and again after restoring")
 def tc44(ctx):
     admin, learner = ctx["admin"], ctx["learner"]
     names = lambda: [s["id"] for s in learner.call("GET", "/api/signs")[1]["signs"]]
     add_status, _ = admin.call("POST", "/api/admin/signs", {"name": "Good morning", "level": "Intermediate", "category": "Greetings", "language": "ASL", "color": "blue"})
     after_add = "good-morning" in names()
-    learner.call("POST", "/api/attempts", {"signId": "good-morning", "score": 30, "feedback": {"handShape": "ok", "movement": "ok"}})
+    reference = hand_frames(ranked(ctx["recordings"], "yes")[0])[:40]
+    admin.call("POST", "/api/admin/signs/good-morning/reference", {"frames": reference})
+    practise_and_save(learner, "good-morning", reference)
     admin.call("POST", "/api/admin/signs/good-morning/remove", {})
     after_remove = "good-morning" in names()
     history_kept = any(a["signId"] == "good-morning" for a in learner.call("GET", "/api/attempts")[1]["attempts"])
@@ -552,6 +576,85 @@ def tc46(ctx):
     text = json.dumps(data)
     private = any(word in text for word in ("alextan01", "Alex Tan", "privacya", "Board In"))
     return f"Status {status}: {data.get('learners')} learners, {data.get('attempts')} attempts, average {data.get('averageScore')}%, {len(data.get('attemptsPerDay', []))} days shown; names or usernames shown: {'yes' if private else 'no'}", status == 200 and len(data.get("attemptsPerDay", [])) == 7 and not private
+
+
+# Robustness and security (added after reviewing the first round of results)
+
+@case("TC-47", "FR-20, NFR-20", "Equivalence partitioning (invalid, no analysis)", "Forged result", "Score 100 and scoring version fake-v99 sent straight to the save step, with no analysis behind it", "Send a made-up result to the save step without doing an attempt", "Refused with \"This result did not come from an analysis, so it cannot be saved.\" and nothing is added to the history")
+def tc47(ctx):
+    client, _, _ = sign_up(ctx["server"], "forger1")
+    status, data = client.call("POST", "/api/attempts", {"signId": "hello", "score": 100, "feedback": {"handShape": "ok", "movement": "ok"}, "modelVersion": "fake-v99"})
+    _, history = client.call("GET", "/api/attempts")
+    return f"Status {status}, refused with \"{data.get('error')}\" Attempts in history: {len(history['attempts'])}", status == 400 and len(history["attempts"]) == 0
+
+
+@case("TC-48", "FR-20, NFR-20", "State machine (receipt unused, then used)", "Same result saved twice", "One scored Hello attempt; its receipt is sent to the save step twice at the same moment", "Score an attempt, then send two save requests with the same receipt together", "Only one attempt is saved; the second request is refused")
+def tc48(ctx):
+    client, _, _ = sign_up(ctx["server"], "repeat1")
+    _, result = analyse(client, "hello", ctx["right_attempt"])
+    with ThreadPoolExecutor(2) as pool:
+        statuses = sorted(pool.map(lambda _: client.call("POST", "/api/attempts", {"receiptId": result["receiptId"]})[0], range(2)))
+    _, history = client.call("GET", "/api/attempts")
+    return f"Save requests: status {statuses[0]} and {statuses[1]}; attempts saved: {len(history['attempts'])}", statuses == [201, 409] and len(history["attempts"]) == 1
+
+
+@case("TC-49", "FR-20, NFR-10", "Decision table (receipt belongs to user: no, yes)", "Using someone else's result", "Learner A scores an attempt; learner B tries to save it with A's receipt", "Sign in as B and send A's receipt to the save step, then let A save it", "B is refused and nothing is added to B's history; A can still save it")
+def tc49(ctx):
+    owner, _, _ = sign_up(ctx["server"], "owner1")
+    other, _, _ = sign_up(ctx["server"], "other1")
+    _, result = analyse(owner, "hello", ctx["right_attempt"])
+    other_status, other_data = other.call("POST", "/api/attempts", {"receiptId": result["receiptId"]})
+    _, other_history = other.call("GET", "/api/attempts")
+    owner_status, _ = owner.call("POST", "/api/attempts", {"receiptId": result["receiptId"]})
+    return f"B: status {other_status}, refused, and B's history has {len(other_history['attempts'])} attempts; A saving it: status {owner_status}", other_status == 409 and len(other_history["attempts"]) == 0 and owner_status == 201
+
+
+@case("TC-50", "FR-13, FR-14", "Boundary value (below minimum of 8 frames)", "Very short attempt", "Sign: Hello; an attempt with 7 frames", "Send an attempt that only has 7 frames", "No score; message \"The attempt was too short to score. Perform the whole sign during the 3-second window, then try again.\"")
+def tc50(ctx):
+    status, data = analyse(ctx["learner"], "hello", [f for f in ctx["right_attempt"] if any(f["left_handMask"]) or any(f["right_handMask"])][:7])
+    return f"Status {status}: {data.get('error')}", status == 422 and "score" not in data and data.get("error", "").startswith("The attempt was too short")
+
+
+@case("TC-51", "FR-12, FR-13", "Boundary value (minimum of 8 frames)", "Shortest attempt that is scored", "Sign: Hello; an attempt with 8 frames", "Send an attempt that has exactly 8 frames", "The attempt is scored")
+def tc51(ctx):
+    status, data = analyse(ctx["learner"], "hello", [f for f in ctx["right_attempt"] if any(f["left_handMask"]) or any(f["right_handMask"])][:8])
+    return f"Status {status}: score {data.get('score')}%", status == 200 and 0 <= data.get("score", -1) <= 100
+
+
+@case("TC-52", "FR-14, NFR-5", "Equivalence partitioning (invalid, broken data)", "Broken attempt data", "Sign: Hello; 10 frames that are missing the hand and body points", "Send an attempt whose frames are not in the expected format", "No score and no crash; message \"The attempt data was not in the expected format, so it could not be scored. Please try again.\"")
+def tc52(ctx):
+    status, data = analyse(ctx["learner"], "hello", [{"frame": index, "broken": True} for index in range(10)])
+    return f"Status {status}: {data.get('error')}", status == 400 and data.get("error", "").startswith("The attempt data was not in the expected format")
+
+
+@case("TC-53", "FR-13, FR-14", "Equivalence partitioning (invalid, shoulders not found)", "Shoulders out of view", "Sign: Hello; the TC-29 attempt with both shoulders marked as not found in every frame", "Send an attempt where the shoulders were never found", "No score; message \"Both shoulders need to be visible for most of the attempt. Step back so the camera shows you from head to waist, then try again.\"")
+def tc53(ctx):
+    status, data = analyse(ctx["learner"], "hello", [{**f, "normalizationValid": False} for f in ctx["right_attempt"]])
+    return f"Status {status}: {data.get('error')}", status == 422 and "score" not in data and data.get("error", "").startswith("Both shoulders need to be visible")
+
+
+@case("TC-54", "FR-37", "State machine (reset link unused, then used)", "Same reset link used twice at once", "Account resetrace with an email; one reset link; new passwords FirstPass1 and SecondPass2 sent together", "Ask for a reset link, then send two resets with the same link at the same moment", "Only one reset is accepted and the other is refused; only the accepted password works")
+def tc54(ctx):
+    sign_up(ctx["server"], "resetrace", "race@example.com")
+    Client(ctx["server"]).call("POST", "/api/auth/forgot", {"identifier": "resetrace"})
+    with open(ctx["server"].file("outbox.log"), encoding="utf-8") as handle:
+        token = json.loads(handle.read().strip().splitlines()[-1])["text"].split("token=")[1].split()[0]
+    passwords = ["FirstPass1", "SecondPass2"]
+    with ThreadPoolExecutor(2) as pool:
+        statuses = list(pool.map(lambda pw: Client(ctx["server"]).call("POST", "/api/auth/reset", {"token": token, "password": pw, "confirmPassword": pw})[0], passwords))
+    winner = passwords[statuses.index(200)] if statuses.count(200) == 1 else None
+    loser = passwords[1 - passwords.index(winner)] if winner else None
+    winner_login = sign_in(ctx["server"], "resetrace", winner)[1] if winner else None
+    loser_login = sign_in(ctx["server"], "resetrace", loser)[1] if loser else None
+    return f"Reset requests: status {statuses[0]} and {statuses[1]}; accepted password signs in: status {winner_login}; refused password: status {loser_login}", sorted(statuses) == [200, 400] and winner_login == 200 and loser_login == 401
+
+
+@case("TC-55", "FR-38", "Equivalence partitioning (invalid and valid file content)", "Fake video upload", "Admin; reference video for Good morning: a plain text file labelled as MP4, then a file with a real MP4 header", "As admin upload the text file as the reference video, then upload the real MP4 file", "The text file is refused with \"That file is not a valid MP4, WebM or MOV video.\"; the real MP4 file is accepted")
+def tc55(ctx):
+    fake_status, fake = ctx["admin"].upload("/api/admin/signs/good-morning/reference/video", b"this is plain text, not a video", "video/mp4")
+    mp4_header = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + bytes(64)
+    real_status, _ = ctx["admin"].upload("/api/admin/signs/good-morning/reference/video", mp4_header, "video/mp4")
+    return f"Text file: status {fake_status} ({fake.get('error')}); real MP4 file: status {real_status} (accepted)", fake_status == 400 and real_status == 201
 
 
 # ---------------------------------------------------------------- run everything

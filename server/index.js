@@ -4,7 +4,7 @@ import { createReadStream, existsSync, mkdirSync, statSync, unlinkSync } from 'n
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { dataDirectory } from './storage.js';
-import { createSign, deleteAttemptForUser, findUserById, leaderboard, listGoals, saveGoal, setLeaderboardOptIn, deleteUploadedReference, findSign, findUploadedReference, initDatabase, insertAttempt, listAllSigns, listAttemptsForUser, listSigns, saveUploadedReference, setSignRemoved, setUploadedReferenceVideo, signExists, updateSign, uploadedReferenceSummaries, usageAnalytics } from './db.js';
+import { createSign, deleteAttemptForUser, findUserById, leaderboard, listGoals, saveGoal, setLeaderboardOptIn, deleteUploadedReference, findSign, findUploadedReference, initDatabase, insertReceipt, listAllSigns, redeemReceipt, listAttemptsForUser, listSigns, saveUploadedReference, setSignRemoved, setUploadedReferenceVideo, signExists, updateSign, uploadedReferenceSummaries, usageAnalytics } from './db.js';
 import { changePassword, checkSignup, clearedSessionCookie, createSession, createUser, deleteSession, ensureAdminAccount, publicUser, readSessionToken, requestPasswordReset, resetPassword, sessionCookie, updateProfile, userForToken, verifyLogin } from './auth.js';
 
 const port = Number(process.env.PORT || 3001);
@@ -18,6 +18,12 @@ const VIDEO_EXTENSIONS = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quic
 const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
 const COLORS = ['coral', 'yellow', 'blue', 'pink'];
 const MAX_REFERENCE_FRAMES = 600;
+// A live attempt has to have at least as many frames as the app tracks before it lets you start (8),
+// and no more than the browser ever sends (600)
+const MIN_ATTEMPT_FRAMES = 8;
+const MAX_ATTEMPT_FRAMES = 600;
+// How long an analysis result can wait to be saved
+const RECEIPT_MINUTES = 30;
 const MIN_REFERENCE_HAND_FRAMES = 10;
 
 // An error that should go back to the browser with a specific status code
@@ -104,9 +110,6 @@ function trackingConfidence(frames) {
   });
   return scores.length ? Math.round((scores.reduce((total, value) => total + value, 0) / scores.length) * 100) : 0;
 }
-
-// Trims text fields from the browser to a sensible length before saving them
-const shortText = (value) => (typeof value === 'string' ? value.slice(0, 300) : null);
 // Tidies a text field: trims it and squashes repeated spaces
 const cleanText = (value) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
 
@@ -125,18 +128,31 @@ function checkSignDetails(body) {
   return { name, level: body.level, category, language, color: body.color, datasetLabel };
 }
 
+// True if every frame has exactly the shape the scoring code expects: 21 points per hand and 33 body points,
+// each either null or three numbers, plus a true/false mask for each. Extra fields are allowed.
+function framesHaveValidShape(frames) {
+  const isPointList = (list, size) => Array.isArray(list) && list.length === size && list.every((point) => point === null || (Array.isArray(point) && point.length === 3 && point.every(Number.isFinite)));
+  const isMaskList = (list, size) => Array.isArray(list) && list.length === size && list.every((value) => typeof value === 'boolean');
+  return frames.every((frame) => frame && isPointList(frame.left_hand, 21) && isPointList(frame.right_hand, 21) && isPointList(frame.pose, 33) && isMaskList(frame.left_handMask, 21) && isMaskList(frame.right_handMask, 21) && isMaskList(frame.poseMask, 33));
+}
+
 // Checks landmark data sent from the admin's browser has exactly the shape the scoring code expects,
 // and keeps only those fields
 function cleanReferenceFrames(frames) {
   if (!Array.isArray(frames) || !frames.length || frames.length > MAX_REFERENCE_FRAMES) return { error: `A reference needs between 1 and ${MAX_REFERENCE_FRAMES} frames.` };
-  const isPointList = (list, size) => Array.isArray(list) && list.length === size && list.every((point) => point === null || (Array.isArray(point) && point.length === 3 && point.every(Number.isFinite)));
-  const isMaskList = (list, size) => Array.isArray(list) && list.length === size && list.every((value) => typeof value === 'boolean');
-  const valid = frames.every((frame) => frame && isPointList(frame.left_hand, 21) && isPointList(frame.right_hand, 21) && isPointList(frame.pose, 33) && isMaskList(frame.left_handMask, 21) && isMaskList(frame.right_handMask, 21) && isMaskList(frame.poseMask, 33));
-  if (!valid) return { error: 'The landmark data is not in the expected format.' };
+  if (!framesHaveValidShape(frames)) return { error: 'The landmark data is not in the expected format.' };
   const cleaned = frames.map((frame, index) => ({ frame: index, left_hand: frame.left_hand, right_hand: frame.right_hand, pose: frame.pose, left_handMask: frame.left_handMask, right_handMask: frame.right_handMask, poseMask: frame.poseMask, normalizationValid: Boolean(frame.normalizationValid) }));
   const hands = handFrameCount({ frames: cleaned });
   if (hands < MIN_REFERENCE_HAND_FRAMES) return { error: `A hand needs to be visible in at least ${MIN_REFERENCE_HAND_FRAMES} frames (found ${hands}).` };
   return { frames: cleaned, handFrames: hands };
+}
+
+// Looks at the first bytes of a file to check it is really a video. WebM files start with a fixed "EBML" marker.
+// MP4 and MOV files are made of labelled boxes, and the label of the first box (bytes 4 to 8) is one of a known few.
+function looksLikeVideo(bytes, contentType) {
+  if (contentType === 'video/webm') return bytes.length >= 4 && bytes.readUInt32BE(0) === 0x1a45dfa3;
+  const firstBox = bytes.length >= 8 ? bytes.toString('latin1', 4, 8) : '';
+  return ['ftyp', 'moov', 'mdat', 'free', 'wide', 'skip', 'pnot'].includes(firstBox);
 }
 
 // Deletes an uploaded video file, ignoring it if it's already gone
@@ -235,6 +251,8 @@ async function handleAdmin(request, response, pathname, user) {
     if (!extension) return sendJson(response, 415, { error: 'Upload an MP4, WebM or MOV video.' });
     const video = await readRawBody(request, MAX_VIDEO_BYTES);
     if (!video.length) return sendJson(response, 400, { error: 'The video file is empty.' });
+    // Check the file really is a video of the type it claims to be, not just something renamed
+    if (!looksLikeVideo(video, contentType)) return sendJson(response, 400, { error: 'That file is not a valid MP4, WebM or MOV video.' });
     // A random file name, so nothing from the request ends up in a file path
     const fileName = `${randomUUID()}.${extension}`;
     mkdirSync(mediaDirectory, { recursive: true });
@@ -365,6 +383,12 @@ const server = createServer(async (request, response) => {
       const frames = Array.isArray(body.sequence?.frames) ? body.sequence.frames : [];
       // Nothing tracked at all: give a clear error instead of a score (it used to score a stored sample here)
       if (!frames.length) return sendJson(response, 422, { error: 'We couldn\'t see your hands or body during the attempt. Make sure the camera shows you from head to waist, improve the lighting, then try again.' });
+      // Broken or tampered data gets a clear error instead of crashing the scoring
+      if (frames.length > MAX_ATTEMPT_FRAMES || !framesHaveValidShape(frames)) return sendJson(response, 400, { error: 'The attempt data was not in the expected format, so it could not be scored. Please try again.' });
+      // Too short to be a real sign: a 3-second attempt normally has 30 frames or more
+      if (frames.length < MIN_ATTEMPT_FRAMES) return sendJson(response, 422, { error: 'The attempt was too short to score. Perform the whole sign during the 3-second window, then try again.' });
+      // Every point is measured from the shoulders, so without them the comparison would be meaningless
+      if (frames.filter((frame) => frame.normalizationValid !== false).length < frames.length / 2) return sendJson(response, 422, { error: 'Both shoulders need to be visible for most of the attempt. Step back so the camera shows you from head to waist, then try again.' });
       const sequences = await referencesFor(body.signId);
       if (!sequences.length) return sendJson(response, 503, { error: 'No reference recording is available for this sign yet' });
       // Compare with the three most complete reference recordings and keep the closest match, so one
@@ -373,27 +397,19 @@ const server = createServer(async (request, response) => {
       // Too few hand points to compare fairly: reject rather than give a misleading score
       if (result.coverage < 20) return sendJson(response, 422, { error: 'Not enough hand landmarks were detected. Keep your signing hand visible and improve lighting, then try again.' });
       const tracking = trackingConfidence(frames);
-      return sendJson(response, 200, { ...result, trackingConfidence: tracking, comparisonConfidence: result.coverage, confidence: Math.round((tracking + result.coverage) / 2), source: 'live-mediapipe-landmarks', demo: false });
+      // Keep the result on the server and hand back a receipt; saving the attempt must return this receipt
+      const receiptId = randomUUID();
+      insertReceipt({ id: receiptId, userId: user.id, signId: body.signId, score: result.score, feedback: result.feedback, landmarkCount: frames.length, source: 'live-mediapipe-landmarks', modelVersion: result.modelVersion, expiresAt: Date.now() + RECEIPT_MINUTES * 60 * 1000 });
+      return sendJson(response, 200, { ...result, trackingConfidence: tracking, comparisonConfidence: result.coverage, confidence: Math.round((tracking + result.coverage) / 2), source: 'live-mediapipe-landmarks', demo: false, receiptId });
     }
     if (request.method === 'POST' && pathname === '/api/attempts') {
       const body = await readBody(request);
-      if (!(await isKnownSign(body.signId)) || !Number.isFinite(body.score) || body.score < 0 || body.score > 100 || !body.feedback || typeof body.feedback !== 'object') {
-        return sendJson(response, 400, { error: 'signId, score, and feedback are required' });
-      }
-      // Only copy the fields we expect. The owner always comes from the session, never from the request.
-      const attempt = {
-        id: randomUUID(),
-        userId: user.id,
-        signId: body.signId,
-        score: Math.round(body.score),
-        feedback: { handShape: shortText(body.feedback.handShape), movement: shortText(body.feedback.movement), quality: shortText(body.feedback.quality) },
-        landmarkCount: Number.isInteger(body.landmarkCount) ? body.landmarkCount : 0,
-        source: shortText(body.source),
-        // Keep the scoring version the analysis actually used
-        modelVersion: shortText(body.modelVersion) || 'unknown',
-        createdAt: new Date().toISOString(),
-      };
-      insertAttempt(attempt);
+      // Only results the server worked out itself can be saved: the score, feedback and scoring version all come
+      // from the receipt the analysis gave out, never from the request
+      if (typeof body.receiptId !== 'string' || !body.receiptId) return sendJson(response, 400, { error: 'This result did not come from an analysis, so it cannot be saved.' });
+      const attempt = redeemReceipt(body.receiptId, user.id, randomUUID());
+      // The same message whether the receipt was already used, expired or belongs to someone else
+      if (!attempt) return sendJson(response, 409, { error: 'This result has already been saved or is no longer available. Please try the sign again.' });
       return sendJson(response, 201, { attempt });
     }
     // Discard an attempt. The owner check is part of the delete, so nobody can remove someone else's attempt.

@@ -188,7 +188,8 @@ function App({ user, onSignedOut, onUserChanged }) {
     setScore(result.score);
     setAnalysis(result);
     setStage('feedback');
-    const saved = await authed('/api/attempts', { method: 'POST', body: { signId: selected.id, score: result.score, feedback: result.feedback, landmarkCount: capture.landmarkCount, source: result.source, modelVersion: result.modelVersion } }).catch(() => null);
+    // Save with the receipt the analysis gave back; the server fills in the score and feedback from its own record
+    const saved = await authed('/api/attempts', { method: 'POST', body: { receiptId: result.receiptId } }).catch(() => null);
     // Add the new attempt straight away so My progress is up to date without waiting for a reload
     if (saved?.ok) {
       setAttempts((current) => [...current, saved.data.attempt]);

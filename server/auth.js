@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { deleteAllSessions, deleteOtherSessions, deleteSession as removeSession, findLivePasswordReset, findLiveSession, findUserByEmail, findUserById, findUserByUsername, insertPasswordReset, insertSession, insertUser, markPasswordResetUsed, updateUserPassword, updateUserProfile } from './db.js';
+import { claimPasswordReset, deleteAllSessions, deleteOtherSessions, deleteSession as removeSession, findLivePasswordReset, findLiveSession, findUserByEmail, findUserById, findUserByUsername, insertPasswordReset, insertSession, insertUser, updateUserPassword, updateUserProfile } from './db.js';
 import { sendEmail } from './outbox.js';
 
 const scryptAsync = promisify(scrypt);
@@ -140,16 +140,19 @@ export async function requestPasswordReset(identifier) {
 
 // Sets a new password from a reset link. The link works once, and resetting signs the account out everywhere.
 export async function resetPassword(body) {
+  const expiredMessage = 'This reset link has expired or has already been used. Please ask for a new one.';
   const token = typeof body.token === 'string' ? body.token : '';
-  const reset = token ? findLivePasswordReset(hashToken(token)) : null;
-  if (!reset) return { error: 'This reset link has expired or has already been used. Please ask for a new one.' };
+  if (!token || !findLivePasswordReset(hashToken(token))) return { error: expiredMessage };
+  // Check the new password before using up the link, so a typo doesn't waste it
   const problem = passwordProblem(body.password);
   if (problem) return { error: problem };
   if (body.password !== body.confirmPassword) return { error: 'The two passwords do not match.' };
+  // Claim the link in one step. If two requests arrive with the same link at the same moment, only one gets through.
+  const userId = claimPasswordReset(hashToken(token));
+  if (!userId) return { error: expiredMessage };
   const { passwordSalt, passwordHash } = await newPasswordHash(body.password);
-  updateUserPassword(reset.user_id, passwordSalt, passwordHash);
-  markPasswordResetUsed(reset.token_hash);
-  deleteAllSessions(reset.user_id);
+  updateUserPassword(userId, passwordSalt, passwordHash);
+  deleteAllSessions(userId);
   return { reset: true };
 }
 

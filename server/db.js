@@ -76,6 +76,21 @@ db.exec(`
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, sign_id)
   );
+  -- The result of each analysis, kept on the server until it is saved. Saving an attempt has to hand back one
+  -- of these receipts, so a score that the server never calculated can't be saved, and each one saves once.
+  CREATE TABLE IF NOT EXISTS analysis_receipts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sign_id TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    feedback TEXT NOT NULL,
+    landmark_count INTEGER NOT NULL,
+    source TEXT,
+    model_version TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+  );
   -- Password reset links. Like sessions, only a fingerprint of each link's secret is stored.
   CREATE TABLE IF NOT EXISTS password_resets (
     token_hash TEXT PRIMARY KEY,
@@ -136,6 +151,14 @@ const statements = {
   insertReset: db.prepare('INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'),
   liveReset: db.prepare('SELECT * FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?'),
   markResetUsed: db.prepare('UPDATE password_resets SET used_at = ? WHERE token_hash = ?'),
+  // Marks a reset link as used only if nobody has used it yet; the number of changed rows says whether this request won
+  claimReset: db.prepare('UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?'),
+  resetOwner: db.prepare('SELECT user_id FROM password_resets WHERE token_hash = ?'),
+  insertReceipt: db.prepare('INSERT INTO analysis_receipts (id, user_id, sign_id, score, feedback, landmark_count, source, model_version, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+  deleteOldReceipts: db.prepare('DELETE FROM analysis_receipts WHERE expires_at <= ?'),
+  // Same idea for receipts: only the owner can use one, only once, and only before it expires
+  claimReceipt: db.prepare('UPDATE analysis_receipts SET used_at = ? WHERE id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ?'),
+  receiptById: db.prepare('SELECT * FROM analysis_receipts WHERE id = ?'),
   // A new reset request cancels any older unused links for the same account, and tidies away old ones
   cancelResets: db.prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL'),
   deleteOldResets: db.prepare('DELETE FROM password_resets WHERE expires_at <= ?'),
@@ -212,6 +235,33 @@ export function insertPasswordReset(reset) {
 }
 export const findLivePasswordReset = (tokenHash) => statements.liveReset.get(tokenHash, Date.now());
 export const markPasswordResetUsed = (tokenHash) => statements.markResetUsed.run(Date.now(), tokenHash);
+// Uses up a reset link in a single step and returns whose account it is, or null if it was already used,
+// has expired or doesn't exist. Two requests with the same link can't both get past this.
+export function claimPasswordReset(tokenHash) {
+  const now = Date.now();
+  if (statements.claimReset.run(now, tokenHash, now).changes !== 1) return null;
+  return statements.resetOwner.get(tokenHash).user_id;
+}
+
+// Analysis receipts
+export function insertReceipt(receipt) {
+  const now = Date.now();
+  statements.deleteOldReceipts.run(now);
+  statements.insertReceipt.run(receipt.id, receipt.userId, receipt.signId, receipt.score, JSON.stringify(receipt.feedback), receipt.landmarkCount, receipt.source, receipt.modelVersion, now, receipt.expiresAt);
+}
+// Turns a receipt into a saved attempt, all in one go. Returns the attempt, or null if the receipt isn't this
+// user's, was already used or has expired. The details come from the server's own record, not the request.
+export function redeemReceipt(receiptId, userId, attemptId) {
+  let attempt = null;
+  inTransaction(() => {
+    const now = Date.now();
+    if (statements.claimReceipt.run(now, receiptId, userId, now).changes !== 1) return;
+    const row = statements.receiptById.get(receiptId);
+    attempt = { id: attemptId, userId, signId: row.sign_id, score: row.score, feedback: JSON.parse(row.feedback), landmarkCount: row.landmark_count, source: row.source, modelVersion: row.model_version, createdAt: new Date(now).toISOString() };
+    insertAttempt(attempt);
+  });
+  return attempt;
+}
 
 // Sessions (only a fingerprint of each token is ever stored)
 export function insertSession(session) {
